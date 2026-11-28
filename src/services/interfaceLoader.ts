@@ -508,7 +508,8 @@ export async function autoLoadInterface(): Promise<LoadResult> {
 
     // 1. 优先页面同源（反向代理 / Vite proxy），加载成功后继续使用该地址。
     setBackendPort(0);
-    let apiResult = await tryFetchInterface('/api/interface', 2000);
+    const SAME_ORIGIN_INTERFACE_TIMEOUT_MS = 600_000;
+    let apiResult = await tryFetchInterface('/api/interface', SAME_ORIGIN_INTERFACE_TIMEOUT_MS);
 
     // 2. proxy 失败时，并行探测后端端口范围（使用页面 hostname 而非 localhost，以支持局域网访问）
     if (!apiResult) {
