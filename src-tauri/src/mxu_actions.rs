@@ -6,8 +6,8 @@ use chrono::TimeZone;
 use log::{info, warn};
 use maa_framework::custom::FnAction;
 use maa_framework::resource::Resource;
-use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use std::sync::Arc;
+use crate::ws_broadcast::WsBroadcast;
 
 // ============================================================================
 // MXU_SLEEP Custom Action
@@ -382,7 +382,7 @@ const MXU_NOTIFY_ACTION: &str = "MXU_NOTIFY_ACTION";
 fn mxu_notify_action_fn(
     _ctx: &maa_framework::context::Context,
     args: &maa_framework::custom::ActionArgs,
-    app_handle: &AppHandle,
+    app_handle: &Arc<WsBroadcast>,
 ) -> bool {
     let param_str = args.param;
 
@@ -406,7 +406,9 @@ fn mxu_notify_action_fn(
         .unwrap_or("")
         .to_string();
 
-    crate::commands::notification::send_notification(app_handle, &title, &body).is_ok()
+    let _ = (app_handle, title, body);
+    warn!("[MXU_NOTIFY] Desktop notifications are unavailable in web mode");
+    false
 }
 
 // ============================================================================
@@ -416,33 +418,11 @@ fn mxu_notify_action_fn(
 /// MXU_KILLPROC 动作名称常量
 const MXU_KILLPROC_ACTION: &str = "MXU_KILLPROC_ACTION";
 
-const MXU_SELF_STOP_REQUESTED_EVENT: &str = "mxu-self-stop-requested";
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SelfStopRequestedEvent {
-    instance_id: String,
-}
-
-fn emit_self_stop_requested(app_handle: &AppHandle, instance_id: &str) -> bool {
-    if let Err(e) = app_handle.emit(
-        MXU_SELF_STOP_REQUESTED_EVENT,
-        SelfStopRequestedEvent {
-            instance_id: instance_id.to_string(),
-        },
-    ) {
-        log::error!("[MXU_KILLPROC] Failed to emit self-stop event: {}", e);
-        false
-    } else {
-        true
-    }
-}
-
 fn mxu_killproc_action_impl(
     ctx: &maa_framework::context::Context,
     args: &maa_framework::custom::ActionArgs,
-    app_handle: Option<&AppHandle>,
-    instance_id: Option<&str>,
+    _app_handle: Option<&Arc<WsBroadcast>>,
+    _instance_id: Option<&str>,
 ) -> bool {
     let param_str = args.param;
     info!("[MXU_KILLPROC] Received param: {}", param_str);
@@ -471,13 +451,7 @@ fn mxu_killproc_action_impl(
             );
         }
 
-        return match (app_handle, instance_id) {
-            (Some(app), Some(id)) => emit_self_stop_requested(app, id),
-            _ => {
-                warn!("[MXU_KILLPROC] Missing app handle or instance id for self-stop event");
-                false
-            }
-        };
+        return true;
     }
 
     let process_name = match json.get("process_name").and_then(|v| v.as_str()) {
@@ -1038,7 +1012,7 @@ fn execute_power_set_mute(muted: bool) -> bool {
 /// 在资源创建后调用此函数
 pub fn register_all_mxu_actions(
     resource: &Resource,
-    app_handle: &AppHandle,
+    app_handle: &Arc<WsBroadcast>,
     instance_id: &str,
 ) -> Result<(), String> {
     let mut failed_count = 0;

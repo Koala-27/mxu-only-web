@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use chrono::Local;
-use tauri::{Emitter, Manager, State};
 
 use maa_framework::agent_client::AgentClient;
 use maa_framework::controller::Controller;
@@ -42,7 +41,7 @@ struct AgentOutputBatchState {
 }
 
 pub(crate) struct AgentOutputBatcher {
-    app: tauri::AppHandle,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
     instance_id: String,
     state: Mutex<AgentOutputBatchState>,
     /// 串行化「取出批次 + 发送」，保证 flush 返回时之前入队的输出均已发出
@@ -50,7 +49,7 @@ pub(crate) struct AgentOutputBatcher {
 }
 
 impl AgentOutputBatcher {
-    pub(crate) fn new(app: tauri::AppHandle, instance_id: String) -> Arc<Self> {
+    pub(crate) fn new(app: Arc<crate::ws_broadcast::WsBroadcast>, instance_id: String) -> Arc<Self> {
         Arc::new(Self {
             app,
             instance_id,
@@ -259,27 +258,14 @@ pub(crate) fn spawn_child_output_reader<R: Read + Send + 'static>(
 }
 
 /// 发送 Agent 输出事件（Tauri WebView + WebSocket 浏览器客户端）
-fn emit_agent_output(app: &tauri::AppHandle, instance_id: &str, stream: &str, line: &str) {
+fn emit_agent_output(app: &Arc<crate::ws_broadcast::WsBroadcast>, instance_id: &str, stream: &str, line: &str) {
     let clean_line = strip_ansi_escapes(line);
 
-    // 广播到所有 WebSocket 客户端
-    if let Some(ws) = app.try_state::<Arc<crate::ws_broadcast::WsBroadcast>>() {
-        ws.send(crate::ws_broadcast::WsEvent::AgentOutput {
-            instance_id: instance_id.to_string(),
-            stream: stream.to_string(),
-            line: clean_line.clone(),
-        });
-    }
-
-    // 发送到 Tauri WebView
-    let event = AgentOutputEvent {
+    app.send(crate::ws_broadcast::WsEvent::AgentOutput {
         instance_id: instance_id.to_string(),
         stream: stream.to_string(),
         line: clean_line,
-    };
-    if let Err(e) = app.emit("maa-agent-output", event) {
-        log::error!("[agent_output] Failed to emit event: {}", e);
-    }
+    });
 }
 
 /// 移除 ANSI 转义序列
@@ -381,7 +367,7 @@ fn agent_spawn_hint_tag(error: &std::io::Error) -> Option<&'static str> {
 
 /// 启动单个 Agent 子进程并完成连接
 async fn start_single_agent(
-    app: tauri::AppHandle,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
     agent: AgentConfig,
     agent_index: usize,
     instance_id: String,
@@ -398,7 +384,7 @@ async fn start_single_agent(
     );
 
     // 将整个启动过程移入 spawn_blocking，避免阻塞 async runtime 线程
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let mut client = if tcp_compat_mode && agent.identifier.is_none() {
             debug!("[agent#{}] Creating TCP agent client...", agent_index);
             AgentClient::create_tcp(0).or_else(|e| {
@@ -555,7 +541,7 @@ async fn start_single_agent(
 
 /// 启动任务的核心实现（Tauri invoke 和 HTTP handler 共享）
 pub async fn start_tasks_impl(
-    app: tauri::AppHandle,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
     maa_state: &Arc<MaaState>,
     instance_id: String,
     tasks: Vec<TaskConfig>,
@@ -582,7 +568,7 @@ pub async fn start_tasks_impl(
     let start_state = Arc::clone(maa_state);
     let start_app = app.clone();
     let start_instance_id = instance_id.clone();
-    let _start_permit = tauri::async_runtime::spawn_blocking(move || {
+    let _start_permit = tokio::task::spawn_blocking(move || {
         super::utils::acquire_task_start(
             &start_state,
             &start_app,
@@ -964,10 +950,9 @@ pub async fn start_tasks_impl(
 }
 
 /// 启动任务（支持多个 Agent）— Tauri invoke 入口，委托给 start_tasks_impl
-#[tauri::command]
 pub async fn maa_start_tasks(
-    app: tauri::AppHandle,
-    state: State<'_, Arc<MaaState>>,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
+    state: Arc<MaaState>,
     instance_id: String,
     tasks: Vec<TaskConfig>,
     agent_configs: Option<Vec<AgentConfig>>,
@@ -1081,7 +1066,6 @@ pub(super) fn stop_agent_resources(clients: Vec<AgentClient>, children: Vec<std:
 }
 
 /// 停止所有 Agent 并断开连接 — Tauri invoke 入口，委托给 stop_agent_impl
-#[tauri::command]
-pub fn maa_stop_agent(state: State<'_, Arc<MaaState>>, instance_id: String) -> Result<(), String> {
+pub fn maa_stop_agent(state: Arc<MaaState>, instance_id: String) -> Result<(), String> {
     stop_agent_impl(&state, &instance_id)
 }

@@ -1,25 +1,22 @@
 //! Web 服务器
 //!
-//! 基于 axum 提供 HTTP API，供浏览器客户端（本机/局域网/公网）访问。
-//! 与 Tauri invoke IPC 并列，实现同一套后端状态的双通道访问。
+//! 基于 axum 提供 HTTP API，供本机浏览器客户端访问。
 
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::{
+    middleware::{self, Next},
+    extract::Request,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         State,
     },
-    http::{header, HeaderMap, Method, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::IntoResponse,
     routing::get,
     Json, Router,
 };
-#[cfg(not(debug_assertions))]
 use rust_embed::RustEmbed;
-use tower_http::cors::Any;
-use tower_http::cors::CorsLayer;
 
 use crate::commands::{
     app_config::{AppConfigState, ConfigSaveRequest},
@@ -37,88 +34,12 @@ use crate::ws_broadcast::WsBroadcast;
 
 /// Web 服务器默认监听端口
 pub const DEFAULT_PORT: u16 = 12701;
-/// 端口搜索范围上限
-const MAX_PORT_ATTEMPTS: u16 = 10;
-
-/// 全局存储 Web 服务器是否已启用（由配置控制）
-static WEB_SERVER_ENABLED: AtomicBool = AtomicBool::new(true);
-
-/// 全局存储 Web 服务器实际监听端口（供前端查询）
-static ACTUAL_PORT: AtomicU16 = AtomicU16::new(0);
-
-/// 获取 Web 服务器是否已启用
-pub fn is_web_server_enabled() -> bool {
-    WEB_SERVER_ENABLED.load(Ordering::Relaxed)
-}
-
-/// 设置 Web 服务器启用状态
-pub fn set_web_server_enabled(value: bool) {
-    WEB_SERVER_ENABLED.store(value, Ordering::Relaxed);
-}
-
-/// 获取 Web 服务器实际监听端口（0 表示尚未启动或启动失败）
-pub fn get_actual_port() -> u16 {
-    ACTUAL_PORT.load(Ordering::Relaxed)
-}
-
-/// 探测本机局域网 IP（UDP 连接不发送数据，仅通过路由表推导本地地址）
-static LOCAL_LAN_IP: OnceLock<Option<String>> = OnceLock::new();
-
-fn detect_local_ip() -> Option<String> {
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("223.5.5.5:80").ok()?;
-    let addr = socket.local_addr().ok()?;
-    Some(addr.ip().to_string())
-}
-
-pub fn get_local_ip() -> Option<&'static str> {
-    LOCAL_LAN_IP.get_or_init(detect_local_ip).as_deref()
-}
-
 /// 编译时嵌入的前端构建产物（../dist 目录）
-/// release 构建时由 beforeBuildCommand (`pnpm build`) 生成
-#[cfg(not(debug_assertions))]
+/// 在 Rust 构建前由 `pnpm build` 生成
 #[derive(RustEmbed)]
 #[folder = "../dist"]
 struct FrontendAssets;
 
-/// dev 构建中，Vite dev server 的地址（与 tauri.conf.json devUrl 保持一致）
-#[cfg(debug_assertions)]
-const VITE_DEV_URL: &str = "http://localhost:1420";
-
-/// dev 模式专用：将前端静态资源请求反向代理到 Vite dev server，
-/// 从而获得实时 HMR 而无需重新编译 Rust。
-#[cfg(debug_assertions)]
-async fn serve_vite_proxy(uri: axum::http::Uri) -> impl IntoResponse {
-    let path = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/");
-    let url = format!("{}{}", VITE_DEV_URL, path);
-
-    match reqwest::get(&url).await {
-        Ok(resp) => {
-            let status = axum::http::StatusCode::from_u16(resp.status().as_u16())
-                .unwrap_or(axum::http::StatusCode::OK);
-            let content_type = resp
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("application/octet-stream")
-                .to_string();
-            let body = resp.bytes().await.unwrap_or_default().to_vec();
-            (status, [(header::CONTENT_TYPE, content_type)], body).into_response()
-        }
-        Err(_) => {
-            // Vite dev server 尚未就绪时返回自动刷新页面
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                b"<html><body><p>Waiting for Vite dev server...</p>\
-                  <script>setTimeout(()=>location.reload(),2000)</script></body></html>"
-                    .to_vec(),
-            )
-                .into_response()
-        }
-    }
-}
 
 fn mime_from_extension(ext: &str) -> &'static str {
     match ext {
@@ -143,13 +64,11 @@ fn mime_from_extension(ext: &str) -> &'static str {
     }
 }
 
-#[cfg(not(debug_assertions))]
 fn guess_mime(path: &str) -> &'static str {
     mime_from_extension(path.rsplit('.').next().unwrap_or(""))
 }
 
 /// 从内嵌资源提供前端文件，支持 SPA 路由回退（未匹配路径返回 index.html）
-#[cfg(not(debug_assertions))]
 async fn serve_embedded(uri: axum::http::Uri) -> impl IntoResponse {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -181,26 +100,21 @@ async fn serve_embedded(uri: axum::http::Uri) -> impl IntoResponse {
 struct WebState {
     app_config: Arc<AppConfigState>,
     maa_state: Arc<MaaState>,
-    app_handle: tauri::AppHandle,
-    ws_broadcast: Arc<WsBroadcast>,
-}
-
-/// 启动 Web 服务器（在独立的 tokio 任务中运行，不阻塞 Tauri 启动）
-///
-/// `allow_lan_access` 为 true 时绑定 0.0.0.0（局域网可访问），否则绑定 127.0.0.1（仅本机）。
-pub async fn start_web_server(
-    app_config: Arc<AppConfigState>,
-    maa_state: Arc<MaaState>,
-    app_handle: tauri::AppHandle,
     ws_broadcast: Arc<WsBroadcast>,
     port: u16,
-    allow_lan_access: bool,
-) {
+}
+
+pub fn router(
+    app_config: Arc<AppConfigState>,
+    maa_state: Arc<MaaState>,
+    ws_broadcast: Arc<WsBroadcast>,
+    port: u16,
+) -> Router {
     let state = WebState {
         app_config,
         maa_state,
-        app_handle,
         ws_broadcast,
+        port,
     };
 
     // API 路由
@@ -311,144 +225,31 @@ pub async fn start_web_server(
         .with_state(state);
 
     // 主路由：API + 静态前端页面
-    let mut app: Router = Router::new().nest("/api", api_routes);
+    let app: Router = Router::new().nest("/api", api_routes);
 
-    // dev 构建：反向代理到 Vite dev server，实现实时 HMR
-    #[cfg(debug_assertions)]
-    {
-        log::info!(
-            "Web server [dev]: proxying frontend to Vite dev server at {}",
-            VITE_DEV_URL
-        );
-        app = app.fallback(serve_vite_proxy);
-    }
+    let app = app.fallback(serve_embedded);
 
-    // release 构建：优先从 exe 同目录的 dist/ 提供前端页面（方便热更新前端），
-    // 否则使用编译时内嵌的前端资源
-    #[cfg(not(debug_assertions))]
-    {
-        let exe_dir = crate::commands::utils::get_exe_directory().ok();
-
-        let has_external_dist = exe_dir
-            .as_ref()
-            .map(|dir| dir.join("dist").exists())
-            .unwrap_or(false);
-
-        if has_external_dist {
-            let dist_dir = exe_dir.unwrap().join("dist");
-            log::info!("Web server: serving static files from {:?}", dist_dir);
-            app = app.fallback_service(
-                tower_http::services::ServeDir::new(&dist_dir)
-                    .append_index_html_on_directories(true)
-                    .fallback(tower_http::services::ServeFile::new(
-                        dist_dir.join("index.html"),
-                    )),
-            );
-        } else {
-            log::info!("Web server: serving embedded frontend assets");
-            app = app.fallback(serve_embedded);
+    app.layer(middleware::from_fn(move |request: Request, next: Next| async move {
+        if !allowed_request(request.headers(), port) {
+            return StatusCode::FORBIDDEN.into_response();
         }
-    }
+        next.run(request).await
+    }))
+}
 
-    #[cfg(debug_assertions)]
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-        .allow_headers(Any);
-
-    // 生产模式：前端从 tauri://localhost 加载（嵌入资源），fetch http://127.0.0.1:12701/api/* 是跨域。
-    // 必须允许任意 Origin，否则浏览器拦截所有 API 调用（表现为 "Could not connect to localhost"）。
-    #[cfg(not(debug_assertions))]
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-        .allow_headers(Any);
-
-    let app = app.layer(cors);
-
-    let bind_host = if allow_lan_access {
-        "0.0.0.0"
-    } else {
-        "127.0.0.1"
+fn allowed_request(headers: &HeaderMap, port: u16) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|value| value.to_str().ok()) else {
+        return false;
     };
-
-    // 端口绑定策略：
-    // 1. 先对默认端口重试几次（处理开发热重载时旧进程尚未退出的瞬态冲突）
-    // 2. 若仍失败，尝试后续端口（port+1, port+2, ...）
-    let listener = {
-        let mut result = None;
-
-        // Phase 1: 重试默认端口（最多 3 次，间隔 1s）
-        for attempt in 0..3 {
-            let addr = format!("{}:{}", bind_host, port);
-            match tokio::net::TcpListener::bind(&addr).await {
-                Ok(l) => {
-                    result = Some((l, port));
-                    break;
-                }
-                Err(e) => {
-                    log::warn!(
-                        "Web server bind attempt {}/3 on port {}: {}, retrying in 1s...",
-                        attempt + 1,
-                        port,
-                        e
-                    );
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                }
-            }
-        }
-
-        // Phase 2: 默认端口不可用，尝试递增端口
-        if result.is_none() {
-            for offset in 1..MAX_PORT_ATTEMPTS {
-                let Some(try_port) = port.checked_add(offset) else {
-                    break;
-                };
-                let addr = format!("{}:{}", bind_host, try_port);
-                match tokio::net::TcpListener::bind(&addr).await {
-                    Ok(l) => {
-                        result = Some((l, try_port));
-                        break;
-                    }
-                    Err(e) => {
-                        log::warn!("Web server port {} unavailable: {}", try_port, e);
-                    }
-                }
-            }
-        }
-
-        result
-    };
-
-    match listener {
-        Some((listener, actual_port)) => {
-            ACTUAL_PORT.store(actual_port, Ordering::Relaxed);
-            if actual_port != port {
-                log::info!(
-                    "Web server listening on http://{}:{} (fallback from default port {})",
-                    bind_host,
-                    actual_port,
-                    port
-                );
-            } else {
-                log::info!(
-                    "Web server listening on http://{}:{}",
-                    bind_host,
-                    actual_port
-                );
-            }
-            if let Err(e) = axum::serve(listener, app).await {
-                log::error!("Web server error: {}", e);
-            }
-        }
-        None => {
-            log::error!(
-                "Web server failed to bind on any port in range {}-{}",
-                port,
-                port.saturating_add(MAX_PORT_ATTEMPTS - 1)
-            );
-        }
-    }
+    let host_allowed = host == format!("127.0.0.1:{port}")
+        || host.eq_ignore_ascii_case(&format!("localhost:{port}"));
+    host_allowed
+        && headers.get("sec-fetch-site").is_none_or(|value| {
+            value == "same-origin" || value == "none"
+        })
+        && headers.get(header::ORIGIN).is_none_or(|origin| {
+            origin.to_str().is_ok_and(|origin| origin.eq_ignore_ascii_case(&format!("http://{host}")))
+        })
 }
 
 // ============================================================================
@@ -460,34 +261,9 @@ pub async fn start_web_server(
 async fn handle_ws_upgrade(
     ws: WebSocketUpgrade,
     State(state): State<WebState>,
-    _headers: HeaderMap,
 ) -> impl IntoResponse {
-    #[cfg(not(debug_assertions))]
-    if !is_same_origin_ws_request(&_headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-
-    ws.on_upgrade(move |socket| handle_ws_connection(socket, state))
+        ws.on_upgrade(move |socket| handle_ws_connection(socket, state))
         .into_response()
-}
-
-#[cfg(not(debug_assertions))]
-fn is_same_origin_ws_request(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
-        // 非浏览器客户端通常不带 Origin，保守兼容
-        return true;
-    };
-    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
-        return false;
-    };
-    origin
-        .parse::<axum::http::Uri>()
-        .ok()
-        .and_then(|uri| {
-            uri.authority()
-                .map(|a| a.as_str().eq_ignore_ascii_case(host))
-        })
-        .unwrap_or(false)
 }
 
 /// 每个 WebSocket 连接的处理循环
@@ -580,7 +356,7 @@ async fn handle_get_interface(State(state): State<WebState>) -> impl IntoRespons
             "translations": translations,
             "basePath": base_path,
             "dataPath": data_path,
-            "webServerPort": get_actual_port(),
+            "webServerPort": state.port,
             "backendOS": std::env::consts::OS,
             "backendArch": std::env::consts::ARCH,
         }))
@@ -629,7 +405,7 @@ async fn handle_put_config(
     let client_id = request.client_id.clone();
     match state.app_config.save_config(request) {
         Ok(snapshot) => {
-            emit_config_changed(&state.app_handle, &client_id, &snapshot.revision);
+            emit_config_changed(&state.ws_broadcast, &client_id, &snapshot.revision);
             Json(snapshot).into_response()
         }
         Err(error) => {
@@ -848,7 +624,7 @@ async fn handle_connect_controller(
 ) -> impl IntoResponse {
     ensure_instance_exists(&state.maa_state, &instance_id);
 
-    let app_handle = state.app_handle.clone();
+    let app_handle = state.ws_broadcast.clone();
     let callback_instance_id = instance_id.clone();
     let on_event = Arc::new(move |msg: &str, detail: &str| {
         emit_callback_event(&app_handle, &callback_instance_id, msg, detail);
@@ -856,7 +632,7 @@ async fn handle_connect_controller(
 
     match connect_controller_impl(state.maa_state, instance_id.clone(), config, on_event).await {
         Ok(conn_id) => {
-            emit_state_changed(&state.app_handle, &instance_id, "connected");
+            emit_state_changed(&state.ws_broadcast, &instance_id, "connected");
             Json(serde_json::json!({ "connId": conn_id })).into_response()
         }
         Err(e) => (
@@ -891,7 +667,7 @@ async fn handle_load_resource(
         }
     };
 
-    let app_handle = state.app_handle.clone();
+    let app_handle = state.ws_broadcast.clone();
     let callback_instance_id = instance_id.clone();
     let on_event: Arc<dyn Fn(&str, &str) + Send + Sync + 'static> =
         Arc::new(move |msg: &str, detail: &str| {
@@ -903,10 +679,10 @@ async fn handle_load_resource(
         &instance_id,
         &paths,
         on_event,
-        Some(&state.app_handle),
+        Some(&state.ws_broadcast),
     ) {
         Ok(res_ids) => {
-            emit_state_changed(&state.app_handle, &instance_id, "resource-loading");
+            emit_state_changed(&state.ws_broadcast, &instance_id, "resource-loading");
             Json(serde_json::json!({ "resIds": res_ids })).into_response()
         }
         Err(e) => (
@@ -930,7 +706,7 @@ async fn handle_run_task(
 
     for task in &tasks {
         match run_task_impl(
-            &state.app_handle,
+            &state.ws_broadcast,
             &maa,
             &instance_id,
             &task.entry,
@@ -948,7 +724,7 @@ async fn handle_run_task(
         }
     }
 
-    emit_state_changed(&state.app_handle, &instance_id, "task-started");
+    emit_state_changed(&state.ws_broadcast, &instance_id, "task-started");
 
     Json(serde_json::json!({ "taskIds": task_ids })).into_response()
 }
@@ -996,7 +772,7 @@ async fn handle_start_tasks(
     };
 
     match start_tasks_impl(
-        state.app_handle,
+        state.ws_broadcast,
         &state.maa_state,
         instance_id,
         body.tasks,
@@ -1024,9 +800,9 @@ async fn handle_stop_task(
     State(state): State<WebState>,
     axum::extract::Path(instance_id): axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    match stop_task_impl(&state.app_handle, &state.maa_state, &instance_id) {
+    match stop_task_impl(&state.ws_broadcast, &state.maa_state, &instance_id) {
         Ok(()) => {
-            emit_state_changed(&state.app_handle, &instance_id, "task-stopped");
+            emit_state_changed(&state.ws_broadcast, &instance_id, "task-stopped");
             Json(serde_json::json!({ "ok": true })).into_response()
         }
         Err(e) => (
@@ -1349,15 +1125,12 @@ async fn handle_is_elevated() -> impl IntoResponse {
 
 /// POST /api/system/restart-as-admin
 /// 以管理员权限重启应用
-async fn handle_restart_as_admin(State(state): State<WebState>) -> impl IntoResponse {
-    match crate::commands::system::restart_as_admin(state.app_handle) {
-        Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e })),
-        )
-            .into_response(),
-    }
+async fn handle_restart_as_admin() -> impl IntoResponse {
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(serde_json::json!({ "error": "Desktop elevation is unavailable in web mode" })),
+    )
+        .into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -1390,7 +1163,7 @@ async fn handle_run_pretask(
             .map(|path| path.clone())
     });
     match crate::commands::system::run_pretask_impl(
-        state.app_handle,
+        state.ws_broadcast,
         &state.maa_state,
         instance_id,
         body.program,

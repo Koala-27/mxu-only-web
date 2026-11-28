@@ -2,62 +2,33 @@
 //!
 //! 提供路径处理和其他通用工具函数
 
-use super::types::{MaaCallbackEvent, MaaState, StateChangedEvent};
+use super::types::{MaaState};
 use crate::ws_broadcast::{WsBroadcast, WsEvent};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
 
 /// 发送回调事件到前端（Tauri WebView + WebSocket 浏览器客户端）
 pub fn emit_callback_event<S: Into<String>>(
-    app: &AppHandle,
+    app: &Arc<WsBroadcast>,
     instance_id: &str,
     message: S,
     details: S,
 ) {
-    let message = message.into();
-    let details = details.into();
-
-    // 广播到所有 WebSocket 客户端
-    if let Some(ws) = app.try_state::<Arc<WsBroadcast>>() {
-        ws.send(WsEvent::MaaCallback {
-            instance_id: instance_id.to_string(),
-            message: message.clone(),
-            details: details.clone(),
-        });
-    }
-
-    // 发送到 Tauri WebView
-    let event = MaaCallbackEvent {
+    app.send(WsEvent::MaaCallback {
         instance_id: instance_id.to_string(),
-        message,
-        details,
-    };
-    if let Err(e) = app.emit("maa-callback", event) {
-        log::error!("Failed to emit maa-callback: {}", e);
-    }
+        message: message.into(),
+        details: details.into(),
+    });
 }
 
 /// 发送实例状态变更事件（双通道：WS 浏览器客户端 + Tauri WebView）
 ///
 /// Tauri 端和 WebUI 端都会收到此事件，用于刷新 `isRunning`、连接状态等运行时信息。
-pub fn emit_state_changed(app: &AppHandle, instance_id: &str, kind: &str) {
-    // 广播到所有 WebSocket 客户端
-    if let Some(ws) = app.try_state::<Arc<WsBroadcast>>() {
-        ws.send(WsEvent::StateChanged {
-            instance_id: instance_id.to_string(),
-            kind: kind.to_string(),
-        });
-    }
-
-    // 发送到 Tauri WebView
-    let event = StateChangedEvent {
+pub fn emit_state_changed(app: &Arc<WsBroadcast>, instance_id: &str, kind: &str) {
+    app.send(WsEvent::StateChanged {
         instance_id: instance_id.to_string(),
         kind: kind.to_string(),
-    };
-    if let Err(e) = app.emit("state-changed", event) {
-        log::error!("Failed to emit state-changed: {}", e);
-    }
+    });
 }
 
 /// 处理 MaaFramework 任务回调，在 Rust 侧更新 TaskRunState（单一真相来源）
@@ -67,7 +38,7 @@ pub fn emit_state_changed(app: &AppHandle, instance_id: &str, kind: &str) {
 /// 更新 `overall_status` 并发射 `tasks-completed` 事件。
 pub fn handle_task_callback(
     maa_state: &Arc<MaaState>,
-    app: &AppHandle,
+    app: &Arc<WsBroadcast>,
     instance_id: &str,
     lifetime: &super::callback_lifecycle::CallbackGuard,
     message: &str,
@@ -173,7 +144,7 @@ pub fn handle_task_callback(
 /// The observer may not have been scheduled yet when Start arrives after idle.
 pub(super) fn acquire_task_start(
     maa_state: &Arc<MaaState>,
-    app: &AppHandle,
+    app: &Arc<WsBroadcast>,
     instance_id: &str,
     completion: &Arc<super::run_completion::RunCompletion>,
     reset_state: bool,
@@ -210,7 +181,7 @@ pub(super) fn acquire_task_start(
 /// can reject its synthetic stop task. Observe idle without blocking appends.
 pub(super) fn schedule_idle_observer(
     maa_state: &Arc<MaaState>,
-    app: &AppHandle,
+    app: &Arc<WsBroadcast>,
     instance_id: &str,
     completion: Arc<super::run_completion::RunCompletion>,
     generation: u64,
@@ -259,7 +230,7 @@ pub(super) fn schedule_idle_observer(
 /// only after releasing the instance and telemetry locks; begin() owns the worker.
 pub(super) fn schedule_run_completion(
     maa_state: &Arc<MaaState>,
-    app: &AppHandle,
+    app: &Arc<WsBroadcast>,
     instance_id: &str,
     tasker: Option<maa_framework::tasker::Tasker>,
     completion: Arc<super::run_completion::RunCompletion>,
@@ -324,22 +295,11 @@ pub(super) fn schedule_run_completion(
 /// 发送配置变更事件（双通道：WS 浏览器客户端 + Tauri WebView）
 ///
 /// 发送方 ID 用于准确跳过自身通知，避免按事件到达顺序误吞其它客户端的更新。
-pub fn emit_config_changed(app: &AppHandle, client_id: &str, revision: &str) {
-    // 广播到所有 WebSocket 客户端
-    if let Some(ws) = app.try_state::<Arc<WsBroadcast>>() {
-        ws.send(WsEvent::ConfigChanged {
-            client_id: client_id.to_string(),
-            revision: revision.to_string(),
-        });
-    }
-
-    // 发送到 Tauri WebView
-    if let Err(e) = app.emit(
-        "config-changed-external",
-        serde_json::json!({ "client_id": client_id, "revision": revision }),
-    ) {
-        log::error!("Failed to emit config-changed-external: {}", e);
-    }
+pub fn emit_config_changed(app: &Arc<WsBroadcast>, client_id: &str, revision: &str) {
+    app.send(WsEvent::ConfigChanged {
+        client_id: client_id.to_string(),
+        revision: revision.to_string(),
+    });
 }
 
 /// 获取应用数据目录
@@ -499,8 +459,7 @@ pub fn build_user_agent() -> String {
     let version = env!("CARGO_PKG_VERSION");
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
-    let tauri_version = tauri::VERSION;
-    format!("MXU/{} ({}; {}) Tauri/{}", version, os, arch, tauri_version)
+    format!("MXU/{} ({}; {})", version, os, arch)
 }
 
 /// macOS 便携目录规范化后，旧资源路径通过符号链接指向此目录。

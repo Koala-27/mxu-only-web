@@ -456,7 +456,6 @@ fn cache_config(config: TelemetryInitConfig) {
 }
 
 /// 前端校正遥测配置；启动期已初始化时仅更新缓存与开关，不重复建客户端。
-#[tauri::command]
 pub fn telemetry_init(config: TelemetryInitConfig) {
     // 二次 sentry::init 会建出第二个 client 与第二条 Session，因此这里只做校正
     if is_active() {
@@ -486,7 +485,6 @@ pub fn telemetry_init(config: TelemetryInitConfig) {
 }
 
 /// 运行时切换遥测开关。
-#[tauri::command]
 pub fn telemetry_set_enabled(enabled: bool) {
     if enabled {
         // 已激活则无需重复初始化

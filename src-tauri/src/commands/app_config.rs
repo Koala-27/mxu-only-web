@@ -8,7 +8,6 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::State;
 
 /// 备份目录（位于 `{data_path}/cache/` 下）
 const BACKUP_SUBDIR: &str = "config_backup";
@@ -500,15 +499,13 @@ impl AppConfigState {
 // ============================================================================
 
 /// 桌面端和 WebUI 共用后端快照与条件写入，避免桌面直接写盘绕过并发检查。
-#[tauri::command]
-pub fn get_config_snapshot(state: State<Arc<AppConfigState>>) -> Result<ConfigSnapshot, String> {
+pub fn get_config_snapshot(state: Arc<AppConfigState>) -> Result<ConfigSnapshot, String> {
     state.snapshot()
 }
 
-#[tauri::command]
 pub fn save_config_snapshot(
-    app: tauri::AppHandle,
-    state: State<Arc<AppConfigState>>,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
+    state: Arc<AppConfigState>,
     request: ConfigSaveRequest,
 ) -> Result<ConfigSnapshot, ConfigSaveError> {
     let client_id = request.client_id.clone();
@@ -518,9 +515,8 @@ pub fn save_config_snapshot(
 }
 
 /// 取走并清空配置自愈通知（前端启动时调用一次）
-#[tauri::command]
 pub fn take_config_recovery_notice(
-    state: State<Arc<AppConfigState>>,
+    state: Arc<AppConfigState>,
 ) -> Result<Option<ConfigRecoveryNotice>, String> {
     Ok(state
         .recovery_notice

@@ -14,7 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use tauri::State;
 use tokio::time::sleep;
 
 #[cfg(windows)]
@@ -144,7 +143,6 @@ fn detect_host_arch() -> String {
 }
 
 /// 检查当前进程是否以管理员权限运行
-#[tauri::command]
 pub fn is_elevated() -> bool {
     #[cfg(windows)]
     {
@@ -174,7 +172,6 @@ pub fn is_elevated() -> bool {
 ///
 /// 原理：锁屏时输入桌面会切换到 Winlogon 安全桌面，普通用户进程无法打开该桌面，
 /// `OpenInputDesktop` 返回 Err；未锁屏时可正常打开 "Default" 输入桌面。
-#[tauri::command]
 pub fn is_workstation_locked() -> bool {
     #[cfg(windows)]
     {
@@ -193,55 +190,7 @@ pub fn is_workstation_locked() -> bool {
     }
 }
 
-/// 以管理员权限重启应用
-#[tauri::command]
-pub fn restart_as_admin(app_handle: tauri::AppHandle) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use winsafe::co::{SEE_MASK, SW};
-        use winsafe::{ShellExecuteEx, SHELLEXECUTEINFO};
-
-        let exe_path = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {}", e))?;
-
-        let exe_path_str = exe_path.to_string_lossy().to_string();
-
-        info!("restart_as_admin: restarting with admin privileges");
-
-        // 先释放单实例锁：当前进程异步退出，若锁仍被占用，新进程会被当成重复启动
-        crate::single_instance::release();
-
-        let result = ShellExecuteEx(&SHELLEXECUTEINFO {
-            file: &exe_path_str,
-            verb: Option::from("runas"),
-            show: SW::SHOWNORMAL,
-            mask: SEE_MASK::NOASYNC | SEE_MASK::FLAG_NO_UI,
-            ..Default::default()
-        });
-
-        // ShellExecuteEx 返回 Result：Ok 表示成功，Err 表示失败
-        if let Err(e) = result {
-            // 提权失败，当前进程继续运行，重新获取单实例锁
-            if !crate::single_instance::reacquire() {
-                warn!("restart_as_admin: 重新获取单实例锁失败，当前进程已无单实例保护");
-            }
-            Err(format!("以管理员身份启动失败: 错误码 {}", e.raw()))
-        } else {
-            info!("restart_as_admin: new process started, exiting current");
-            // 退出当前进程
-            app_handle.exit(0);
-            Ok(())
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        let _ = app_handle;
-        Err("此功能仅在 Windows 上可用".to_string())
-    }
-}
-
 /// 设置全局选项 - 保存调试图像
-#[tauri::command]
 pub fn maa_set_save_draw(enabled: bool) -> Result<bool, String> {
     maa_framework::set_save_draw(enabled)
         .map(|_| {
@@ -252,7 +201,6 @@ pub fn maa_set_save_draw(enabled: bool) -> Result<bool, String> {
 }
 
 /// 打开文件（使用系统默认程序）
-#[tauri::command]
 pub async fn open_file(file_path: String) -> Result<(), String> {
     info!("open_file: {}", file_path);
 
@@ -289,7 +237,6 @@ pub async fn open_file(file_path: String) -> Result<(), String> {
 }
 
 /// 运行程序并等待其退出
-#[tauri::command]
 pub async fn run_and_wait(file_path: String) -> Result<i32, String> {
     info!("run_and_wait: {}", file_path);
 
@@ -489,13 +436,11 @@ pub fn check_process_running(program: &str) -> bool {
 
 /// Tauri 命令：检查指定程序是否正在运行
 /// program: 程序的绝对路径
-#[tauri::command]
 pub fn is_process_running(program: String) -> bool {
     check_process_running(&program)
 }
 
 /// 根据窗口句柄获取对应进程的可执行文件路径
-#[tauri::command]
 pub fn get_process_path_from_hwnd(hwnd: u64) -> Result<String, String> {
     #[cfg(windows)]
     {
@@ -539,9 +484,8 @@ pub fn get_process_path_from_hwnd(hwnd: u64) -> Result<String, String> {
 /// args: 附加参数（空格分隔）
 /// cwd: 工作目录（可选，默认为程序所在目录）
 /// wait_for_exit: 是否等待进程退出
-#[tauri::command]
 pub fn set_pre_action_stop(
-    state: State<Arc<MaaState>>,
+    state: Arc<MaaState>,
     instance_id: String,
     stop: bool,
 ) -> Result<(), String> {
@@ -549,9 +493,8 @@ pub fn set_pre_action_stop(
     Ok(())
 }
 
-#[tauri::command]
 pub async fn run_action(
-    state: State<'_, Arc<MaaState>>,
+    state: Arc<MaaState>,
     instance_id: String,
     program: String,
     args: String,
@@ -633,10 +576,9 @@ pub async fn run_action(
 /// 由 option 序列化得到的单行紧凑 JSON 参数（含引号、花括号）。始终等待进程退出，
 /// 并复用 `pre_action_stop_requests` 支持前置阶段的取消。
 /// 标准输出与 Agent 一致：写入日志文件并显示在日志面板。
-#[tauri::command]
 pub async fn run_pretask(
-    app: tauri::AppHandle,
-    state: State<'_, Arc<MaaState>>,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
+    state: Arc<MaaState>,
     instance_id: String,
     program: String,
     args: Vec<String>,
@@ -646,7 +588,7 @@ pub async fn run_pretask(
 }
 
 pub async fn run_pretask_impl(
-    app: tauri::AppHandle,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
     state: &Arc<MaaState>,
     instance_id: String,
     program: String,
@@ -781,7 +723,6 @@ pub async fn run_pretask_impl(
 }
 
 /// 重新尝试加载 MaaFramework 库
-#[tauri::command]
 pub async fn retry_load_maa_library() -> Result<String, String> {
     info!("retry_load_maa_library");
 
@@ -807,7 +748,6 @@ pub async fn retry_load_maa_library() -> Result<String, String> {
 }
 
 /// 检查是否检测到 VC++ 运行库缺失（检查后自动清除标记）
-#[tauri::command]
 pub fn check_vcredist_missing() -> bool {
     let missing = VCREDIST_MISSING.swap(false, Ordering::SeqCst);
     if missing {
@@ -817,19 +757,16 @@ pub fn check_vcredist_missing() -> bool {
 }
 
 /// 检查本次启动是否来自开机自启动（通过 --autostart 参数判断）
-#[tauri::command]
 pub fn is_autostart() -> bool {
     init_cli().autostart
 }
 
 /// 获取命令行 -i/--instance 参数指定的启动实例名称
-#[tauri::command]
 pub fn get_start_instance() -> Option<String> {
     init_cli().instance.clone()
 }
 
 /// 检查命令行是否包含 -q/--quit-after-run 参数（任务完成后关闭自身）
-#[tauri::command]
 pub fn has_quit_after_run_flag() -> bool {
     init_cli().quit_after_run
 }
@@ -1048,7 +985,6 @@ fn has_legacy_registry_autostart() -> bool {
 }
 
 /// 通过 Windows 任务计划程序启用开机自启动（以最高权限运行，避免 UAC 弹窗）
-#[tauri::command]
 pub fn autostart_enable() -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -1063,7 +999,6 @@ pub fn autostart_enable() -> Result<(), String> {
 }
 
 /// 通过 Windows 任务计划程序禁用开机自启动
-#[tauri::command]
 pub fn autostart_disable() -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -1084,7 +1019,6 @@ pub fn autostart_disable() -> Result<(), String> {
 }
 
 /// 查询是否存在自启动（任务计划程序或旧版注册表）
-#[tauri::command]
 pub fn autostart_is_enabled() -> bool {
     #[cfg(windows)]
     {
@@ -1104,19 +1038,16 @@ pub fn autostart_is_enabled() -> bool {
 }
 
 /// 获取系统架构
-#[tauri::command]
 pub fn get_arch() -> String {
     detect_host_arch()
 }
 
 /// 获取操作系统类型
-#[tauri::command]
 pub fn get_os() -> String {
     std::env::consts::OS.to_string()
 }
 
 /// 获取系统信息
-#[tauri::command]
 pub fn get_system_info() -> SystemInfo {
     // 获取操作系统名称
     let os = std::env::consts::OS.to_string();
@@ -1129,7 +1060,7 @@ pub fn get_system_info() -> SystemInfo {
     let arch = detect_host_arch();
 
     // 获取 Tauri 框架版本（来自 Tauri 常量）
-    let tauri_version = tauri::VERSION.to_string();
+    let tauri_version = String::new();
 
     SystemInfo {
         os,
@@ -1139,36 +1070,7 @@ pub fn get_system_info() -> SystemInfo {
     }
 }
 
-/// 获取 Web 服务器实际监听端口
-///
-/// 若服务器尚未完成绑定，最多等待 5 秒后返回（0 表示超时未启动或用户手动禁用）。
-#[tauri::command]
-pub async fn get_web_server_port() -> u16 {
-    if !crate::web_server::is_web_server_enabled() {
-        return 0;
-    }
-    let port = crate::web_server::get_actual_port();
-    if port != 0 {
-        return port;
-    }
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        let port = crate::web_server::get_actual_port();
-        if port != 0 {
-            return port;
-        }
-    }
-    0
-}
-
-/// 获取本机局域网 IP（用于 Web UI 显示可访问的地址）
-#[tauri::command]
-pub fn get_local_lan_ip() -> Option<String> {
-    crate::web_server::get_local_ip().map(|s| s.to_string())
-}
-
 /// 获取当前使用的 WebView2 目录
-#[tauri::command]
 pub fn get_webview2_dir() -> WebView2DirInfo {
     if let Ok(folder) = std::env::var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER") {
         WebView2DirInfo {

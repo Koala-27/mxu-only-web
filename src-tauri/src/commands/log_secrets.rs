@@ -38,7 +38,6 @@ pub fn redact_serializable<T: serde::Serialize + serde::de::DeserializeOwned>(
     serde_json::from_value(value).ok()
 }
 
-#[tauri::command]
 pub fn register_log_secrets(secrets: Vec<String>) {
     register(&secrets);
 }

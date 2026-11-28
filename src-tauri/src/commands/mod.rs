@@ -20,28 +20,22 @@ pub mod utils;
 pub mod app_config;
 mod callback_lifecycle;
 pub mod controller_display;
-pub mod download;
 pub mod file_ops;
 pub mod focus;
 pub mod log_secrets;
 pub mod maa_agent;
 pub mod maa_core;
-pub mod notification;
 mod pre_action_stops;
 mod run_completion;
-pub mod state;
 pub mod system;
 mod task_diagnostics;
 pub mod telemetry;
-pub mod tray;
-pub mod update;
 
 // 重新导出类型（供 lib.rs 使用）
 pub use app_config::AppConfigState;
 pub use types::MaaState;
 
 // 重新导出辅助函数（供 lib.rs 使用）
-pub use update::cleanup_dir_contents;
 pub use utils::get_maafw_dir;
 
 // 重新导出 Tauri 命令（供 lib.rs 直接调用的函数）

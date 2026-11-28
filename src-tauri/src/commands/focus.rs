@@ -31,7 +31,7 @@ impl Waiter {
 }
 struct Gate {
     request: PendingFocus,
-    app: tauri::AppHandle,
+    app: Arc<crate::ws_broadcast::WsBroadcast>,
     waiter: Waiter,
 }
 #[derive(Default)]
@@ -81,7 +81,7 @@ pub fn begin_run(instance_id: &str) {
 
 /// Context sink 在 MaaFW 的执行线程同步调用；在回调返回前等待确认，流水线才会真正暂停。
 pub fn emit_context(
-    app: &tauri::AppHandle,
+    app: &Arc<crate::ws_broadcast::WsBroadcast>,
     instance_id: &str,
     message: &str,
     details: &str,
@@ -141,7 +141,6 @@ fn finish(gate: &Gate) {
     );
 }
 
-#[tauri::command]
 pub fn acknowledge_focus(request_id: String) -> bool {
     let gate = STATE
         .lock()
@@ -156,7 +155,6 @@ pub fn acknowledge_focus(request_id: String) -> bool {
     }
 }
 
-#[tauri::command]
 pub fn pending_focus() -> Vec<PendingFocus> {
     let state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let mut pending: Vec<_> = state
