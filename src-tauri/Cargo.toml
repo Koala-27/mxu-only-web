@@ -1,7 +1,7 @@
 [package]
 name = "mxu"
 version = "0.1.0"
-description = "A Tauri App"
+description = "Standalone MXU web server"
 authors = ["you"]
 edition = "2021"
 
@@ -14,7 +14,6 @@ edition = "2021"
 name = "mxu_lib"
 crate-type = ["rlib"]
 
-[] }
 
 [dependencies]
 log = "0.4"
