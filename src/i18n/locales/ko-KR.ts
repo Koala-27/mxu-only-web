@@ -645,7 +645,7 @@ export default {
     enabled: 'Web 서버 활성화',
     enabledHint: '비활성화하면 내장 Web 서버가 시작되지 않습니다 (재시작 필요)',
     port: 'Web 서버 포트',
-    portHint: 'Web 서버 수신 포트를 사용자 지정합니다 (기본값 12701, 재시작 필요)',
+    portHint: 'Web 서버 수신 포트를 사용자 지정합니다 (기본값 63180, 재시작 필요)',
     allowLanAccess: 'LAN 접근 허용',
     allowLanAccessHint:
       '활성화하면 Web UI가 0.0.0.0에서 수신하여 LAN 내 다른 기기에서 접근할 수 있습니다',

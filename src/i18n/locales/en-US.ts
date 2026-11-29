@@ -663,7 +663,7 @@ export default {
     enabled: 'Enable Web Server',
     enabledHint: 'When disabled, the built-in web server will not start (restart required)',
     port: 'Web Server Port',
-    portHint: 'Custom Web server listening port (default 12701, restart required)',
+    portHint: 'Custom Web server listening port (default 63180, restart required)',
     allowLanAccess: 'Allow LAN Access',
     allowLanAccessHint:
       'When enabled, Web UI listens on 0.0.0.0, allowing other devices on the local network to access it',

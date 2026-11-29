@@ -21,13 +21,13 @@ export function setBackendPort(port: number): void {
 export function getApiBase(): string {
   // Tauri 的页面 origin 不提供 /api；内置 axum 服务器只监听普通 HTTP。
   if (isTauri()) {
-    return `http://127.0.0.1:${backendPort || 12701}/api`;
+    return `http://127.0.0.1:${backendPort || 63180}/api`;
   }
 
   if (backendPort > 0 || !window.location.host) {
     // 浏览器同源加载失败后实际探测成功的 HTTP 地址；无页面 host 时也直连。
     const hostname = window.location.hostname || '127.0.0.1';
-    return `http://${hostname}:${backendPort || 12701}/api`;
+    return `http://${hostname}:${backendPort || 63180}/api`;
   }
 
   return '/api';

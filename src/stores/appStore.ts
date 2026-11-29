@@ -383,10 +383,9 @@ export const useAppStore = create<AppState>()(
     // 调试选项（不落盘，每次启动默认关闭）
     saveDraw: false,
     setSaveDraw: async (enabled) => {
-      set({ saveDraw: enabled });
       // 调用 MaaFramework API 设置全局选项
       try {
-        await maaService.setSaveDraw(enabled);
+        if (await maaService.setSaveDraw(enabled)) set({ saveDraw: enabled });
       } catch (err) {
         loggers.app.error('设置保存调试图像失败:', err);
       }
@@ -1603,7 +1602,7 @@ export const useAppStore = create<AppState>()(
         tcpCompatMode: config.settings.tcpCompatMode ?? false,
         allowLanAccess: config.settings.allowLanAccess ?? false,
         webServerEnabled: config.settings.webServerEnabled ?? true,
-        webServerPort: config.settings.webServerPort ?? 12701,
+        webServerPort: config.settings.webServerPort ?? 63180,
         autoStartInstanceId: config.settings.autoStartInstanceId,
         autoRunOnLaunch: config.settings.autoRunOnLaunch ?? false,
         autoStartRemovedInstanceName: config.settings.autoStartRemovedInstanceName,
@@ -2124,8 +2123,8 @@ export const useAppStore = create<AppState>()(
     webServerEnabled: true,
     setWebServerEnabled: (enabled) => set({ webServerEnabled: enabled }),
 
-    // Web 服务器端口（默认 12701，需重启生效）
-    webServerPort: 12701,
+    // Web 服务器端口（默认 63180，需重启生效）
+    webServerPort: 63180,
     setWebServerPort: (port) => set({ webServerPort: port }),
 
     // 后端真实 OS/架构（运行时从后端获取，不持久化；用于控制器平台过滤、更新资产匹配等）

@@ -656,7 +656,7 @@ export default {
     enabled: 'Web サーバーを有効化',
     enabledHint: '無効にすると内蔵 Web サーバーは起動しません（再起動後に反映）',
     port: 'Web サーバーポート',
-    portHint: 'Web サーバーのリッスンポートをカスタマイズ（デフォルト 12701、再起動後に反映）',
+    portHint: 'Web サーバーのリッスンポートをカスタマイズ（デフォルト 63180、再起動後に反映）',
     allowLanAccess: 'LAN アクセスを許可',
     allowLanAccessHint:
       '有効にすると Web UI が 0.0.0.0 でリッスンし、LAN 内の他のデバイスからアクセスできます',

@@ -425,7 +425,7 @@ export interface AppState {
   allowLanAccess: boolean;
   setAllowLanAccess: (enabled: boolean) => void;
 
-  /** Web 服务器监听端口（默认 12701，重启生效） */
+  /** Web 服务器监听端口（默认 63180，重启生效） */
   webServerPort: number;
   setWebServerPort: (port: number) => void;
 

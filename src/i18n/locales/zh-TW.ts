@@ -628,7 +628,7 @@ export default {
     enabled: '啟用 Web 服務',
     enabledHint: '關閉後內建 Web 伺服器將不會啟動（重啟生效）',
     port: 'Web 服務連接埠',
-    portHint: '自訂 Web 伺服器監聽連接埠（預設 12701，重啟生效）',
+    portHint: '自訂 Web 伺服器監聽連接埠（預設 63180，重啟生效）',
     allowLanAccess: '允許區域網路存取',
     allowLanAccessHint: '啟用後 Web UI 將監聽 0.0.0.0，允許區域網路內其他裝置存取',
     restartMessage: '變更 Web 服務設定需要重啟才能生效，是否立即重啟？',

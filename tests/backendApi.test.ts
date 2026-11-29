@@ -21,7 +21,7 @@ function openPage(href: string, tauri = false) {
 
 test('browser HTTP and WebSocket stay on the public origin for direct, proxy and Vite access', async () => {
   for (const [page, websocket] of [
-    ['http://localhost:12701/', 'ws://localhost:12701/api/ws'],
+    ['http://localhost:63180/', 'ws://localhost:63180/api/ws'],
     ['http://localhost:1420/', 'ws://localhost:1420/api/ws'],
     ['http://example.com/', 'ws://example.com/api/ws'],
     ['https://example.com/', 'wss://example.com/api/ws'],
@@ -63,7 +63,7 @@ test('Tauri development and production origins use the local plain HTTP backend'
     'https://tauri.localhost/',
   ]) {
     openPage(page, true);
-    assert.equal(getApiBase(), 'http://127.0.0.1:12701/api');
+    assert.equal(getApiBase(), 'http://127.0.0.1:63180/api');
     setBackendPort(12705);
     assert.equal(getApiBase(), 'http://127.0.0.1:12705/api');
     assert.equal(getWebSocketUrl(), 'ws://127.0.0.1:12705/api/ws');
@@ -72,6 +72,6 @@ test('Tauri development and production origins use the local plain HTTP backend'
 
 test('pages without a host keep the default local backend fallback', () => {
   openPage('file:///tmp/index.html');
-  assert.equal(getApiBase(), 'http://127.0.0.1:12701/api');
-  assert.equal(getWebSocketUrl(), 'ws://127.0.0.1:12701/api/ws');
+  assert.equal(getApiBase(), 'http://127.0.0.1:63180/api');
+  assert.equal(getWebSocketUrl(), 'ws://127.0.0.1:63180/api/ws');
 });

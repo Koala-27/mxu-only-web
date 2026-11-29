@@ -116,16 +116,16 @@ export default defineConfig(async () => ({
       // 3. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
     },
-    // 开发时将 /api 代理到 axum 后端（port 12701）
+    // 开发时将 /api 代理到 axum 后端（port 63180）
     // 用于浏览器直接打开 localhost:1420 时访问后端 API
     proxy: {
       "/api/ws": {
-        target: "ws://localhost:12701",
+        target: "ws://localhost:63180",
         ws: true,
         changeOrigin: true,
       },
       "/api": {
-        target: "http://localhost:12701",
+        target: "http://localhost:63180",
         changeOrigin: true,
       },
     },

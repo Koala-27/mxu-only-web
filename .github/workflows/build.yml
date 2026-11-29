@@ -46,7 +46,7 @@ jobs:
           env -u DISPLAY -u WAYLAND_DISPLAY "$binary" >server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; cat server.log' EXIT
-          url=http://127.0.0.1:12701
+          url=http://127.0.0.1:63180
           curl --retry 12 --retry-connrefused --retry-delay 1 --fail --silent --show-error "$url/api/heartbeat"
           curl --fail --silent --show-error "$url/" > index.html
           grep -q 'id="root"' index.html

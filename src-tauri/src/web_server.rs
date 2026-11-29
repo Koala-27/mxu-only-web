@@ -33,7 +33,7 @@ use crate::commands::{
 use crate::ws_broadcast::WsBroadcast;
 
 /// Web 服务器默认监听端口
-pub const DEFAULT_PORT: u16 = 12701;
+pub const DEFAULT_PORT: u16 = 63180;
 /// 编译时嵌入的前端构建产物（../dist 目录）
 /// 在 Rust 构建前由 `pnpm build` 生成
 #[derive(RustEmbed)]
@@ -98,6 +98,7 @@ async fn serve_embedded(uri: axum::http::Uri) -> impl IntoResponse {
 /// axum 应用共享状态
 #[derive(Clone)]
 struct WebState {
+    save_draw: Arc<std::sync::Mutex<bool>>,
     app_config: Arc<AppConfigState>,
     maa_state: Arc<MaaState>,
     ws_broadcast: Arc<WsBroadcast>,
@@ -111,6 +112,7 @@ pub fn router(
     port: u16,
 ) -> Router {
     let state = WebState {
+        save_draw: Arc::default(),
         app_config,
         maa_state,
         ws_broadcast,
@@ -214,6 +216,7 @@ pub fn router(
         )
         // 心跳
         .route("/heartbeat", get(handle_heartbeat))
+        .route("/maa/save-draw", get(handle_get_save_draw).post(handle_save_draw))
         // 系统信息
         .route("/system/is-elevated", get(handle_is_elevated))
         .route(
@@ -1105,6 +1108,28 @@ async fn handle_clear_instance_logs(
             StatusCode::NO_CONTENT.into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct SaveDrawRequest {
+    enabled: bool,
+}
+async fn handle_get_save_draw(State(state): State<WebState>) -> Json<bool> {
+    Json(*state.save_draw.lock().unwrap())
+}
+
+async fn handle_save_draw(
+    State(state): State<WebState>,
+    Json(body): Json<SaveDrawRequest>,
+) -> impl IntoResponse {
+    let mut current = state.save_draw.lock().unwrap();
+    match crate::commands::system::maa_set_save_draw(body.enabled) {
+        Ok(applied) => {
+            *current = body.enabled;
+            Json(applied).into_response()
+        }
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
     }
 }
 

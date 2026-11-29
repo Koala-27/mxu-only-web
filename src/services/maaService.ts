@@ -1085,7 +1085,7 @@ export const maaService = {
    * @param enabled 是否启用
    */
   async setSaveDraw(enabled: boolean): Promise<boolean> {
-    if (!isTauri()) return false;
+    if (!isTauri()) return apiPost<boolean>('/maa/save-draw', { enabled });
     log.info('设置保存调试图像:', enabled);
     try {
       const result = await invoke<boolean>('maa_set_save_draw', { enabled });

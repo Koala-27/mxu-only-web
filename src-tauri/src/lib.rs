@@ -20,7 +20,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let library = library_dir.join("libMaaFramework.so");
     if library.is_file() {
         match maa_framework::load_library(&library) {
-            Ok(()) => *maa.lib_dir.lock().unwrap() = Some(library_dir),
+            Ok(()) => {
+                maa_framework::configure_logging(&project_dir.join("debug").to_string_lossy())?;
+                *maa.lib_dir.lock().unwrap() = Some(library_dir);
+            }
             Err(error) => eprintln!("MaaFramework load failed: {error}"),
         }
     }

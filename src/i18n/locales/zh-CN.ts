@@ -632,7 +632,7 @@ export default {
     enabled: '启用 Web 服务',
     enabledHint: '关闭后内置 Web 服务器将不会启动（重启生效）',
     port: 'Web 服务端口',
-    portHint: '自定义 Web 服务器监听端口（默认 12701，重启生效）',
+    portHint: '自定义 Web 服务器监听端口（默认 63180，重启生效）',
     allowLanAccess: '允许局域网访问',
     allowLanAccessHint: '启用后 Web UI 将监听 0.0.0.0，允许局域网内其他设备访问',
     restartMessage: '更改 Web 服务设置需要重启才能生效，是否立即重启？',

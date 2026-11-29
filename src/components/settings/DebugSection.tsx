@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Bug, RefreshCw, FolderOpen, ScrollText, Network, Archive } from 'lucide-react';
 
 import { useAppStore } from '@/stores/appStore';
+import { apiGet } from '@/utils/backendApi';
 import { maaService } from '@/services/maaService';
 import { loggers } from '@/utils/logger';
 import { isTauri, getDebugDir, getConfigDir, openDirectory } from '@/utils/paths';
@@ -40,6 +41,17 @@ export function DebugSection() {
   const { exportModal, handleExportLogs, closeExportModal, openExportedFile } = useExportLogs();
 
   const version = projectInterface?.version || '0.1.0';
+
+  useEffect(() => {
+    if (isTauri()) return;
+    let active = true;
+    apiGet<boolean>('/maa/save-draw')
+      .then((saveDraw) => {
+        if (active) useAppStore.setState({ saveDraw });
+      })
+      .catch((err) => loggers.app.error('读取保存调试图像设置失败:', err));
+    return () => { active = false; };
+  }, []);
 
   // 版本信息（用于调试展示）
   useEffect(() => {

@@ -462,15 +462,15 @@ export async function autoLoadInterface(): Promise<LoadResult> {
 
     const translations = await loadTranslationsFromLocal(pi, relativeBasePath);
 
-    // tauri 环境下后端 HTTP API（/api/*）走内置 axum web server（默认 12701），
+    // tauri 环境下后端 HTTP API（/api/*）走内置 axum web server（默认 63180），
     // 但 getApiBase() 依赖 backendPort 才能返回绝对 URL（tauri://localhost 下相对 /api 不可达）。
     // 这里显式设置端口（web server 未就绪时 get_web_server_port 返回 0，也回退默认端口），
     // 确保后续 fetch(getApiBase()/...) 直连后端。
     try {
       const port = await invoke<number>('get_web_server_port');
-      setBackendPort(port > 0 ? port : 12701);
+      setBackendPort(port > 0 ? port : 63180);
     } catch {
-      setBackendPort(12701);
+      setBackendPort(63180);
     }
 
     return { interface: pi, translations, basePath, dataPath, backendOS, backendArch };
@@ -513,7 +513,7 @@ export async function autoLoadInterface(): Promise<LoadResult> {
 
     // 2. proxy 失败时，并行探测后端端口范围（使用页面 hostname 而非 localhost，以支持局域网访问）
     if (!apiResult) {
-      const DEFAULT_PORT = 12701;
+      const DEFAULT_PORT = 63180;
       const MAX_PROBE = 10;
       const probeHost = window.location.hostname || 'localhost';
       const probes = Array.from({ length: MAX_PROBE }, (_, i) => {
