@@ -89,9 +89,9 @@ pub fn run() {
             let ws_broadcast = Arc::new(WsBroadcast::new(256));
 
             // 加载 interface.json（含 import 处理和翻译）
-            match commands::utils::get_exe_directory() {
-                Ok(exe_dir) => {
-                    app_config.load_interface(&exe_dir);
+            match commands::utils::get_project_directory() {
+                Ok(project_dir) => {
+                    app_config.load_interface(&project_dir);
 
                     // 确定自启动计划任务名并迁移旧版自启动配置（依赖 interface 中的项目名）
                     #[cfg(windows)]
@@ -101,7 +101,7 @@ pub fn run() {
                     }
                 }
                 Err(e) => {
-                    log::warn!("AppConfigState: could not get exe dir: {}", e);
+                    log::warn!("AppConfigState: could not resolve project directory: {}", e);
                 }
             }
 
@@ -212,7 +212,7 @@ pub fn run() {
                     #[cfg(target_os = "linux")]
                     let dll_path = maafw_dir.join("libMaaFramework.so");
 
-                    match maa_framework::load_library(&dll_path) {
+                    match commands::utils::load_maa_library(&dll_path) {
                         Ok(()) => {
                             log::info!("MaaFramework loaded from {:?}", dll_path);
                             // 预先设置 lib_dir，使 HTTP /api/maa/initialized 立即反映加载状态
@@ -290,6 +290,7 @@ pub fn run() {
             commands::file_ops::read_local_file_base64,
             commands::file_ops::local_file_exists,
             commands::file_ops::get_exe_dir,
+            commands::file_ops::get_project_dir,
             commands::file_ops::get_data_dir,
             commands::file_ops::clear_log_files,
             commands::file_ops::get_cwd,

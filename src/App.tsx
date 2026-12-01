@@ -812,7 +812,13 @@ function AppContent() {
       }
     } catch (err) {
       log.error('加载 interface.json 失败:', err);
-      setErrorMessage(err instanceof Error ? err.message : '加载失败');
+      setErrorMessage(
+        err === 'INVALID_PROJECT_DIRECTORY'
+          ? t('loadingScreen.invalidProjectDirectory')
+          : err instanceof Error
+            ? err.message
+            : t('loadingScreen.loadFailed'),
+      );
       setLoadingState('error');
       // 加载失败时保持禁用自动持久化，防止错误状态覆盖用户配置
       setConfigPersistenceReady(false);

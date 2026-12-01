@@ -87,7 +87,7 @@ pub struct AppConfigState {
     pub project_interface: Mutex<Option<serde_json::Value>>,
     /// 翻译文件内容 (lang -> translations map)
     pub translations: Mutex<HashMap<String, serde_json::Value>>,
-    /// exe 目录（基础路径，用于解析资源相对路径）
+    /// 资源包目录（用于解析资源相对路径）
     pub base_path: Mutex<String>,
     /// 数据目录（配置文件存放位置）
     pub data_path: Mutex<String>,
@@ -104,7 +104,7 @@ pub struct AppConfigState {
 }
 
 impl AppConfigState {
-    /// 从 exe 目录加载 interface.json（含 import 处理）及翻译文件，写入内存
+    /// 从资源包目录加载 interface.json（含 import 处理）及翻译文件，写入内存
     pub fn load_interface(&self, exe_dir: &Path) {
         let interface_path = exe_dir.join("interface.json");
 

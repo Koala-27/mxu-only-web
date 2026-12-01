@@ -889,6 +889,8 @@ export default {
 
   // ローディング画面
   loadingScreen: {
+    invalidProjectDirectory:
+      'mxu.exe と同じフォルダーにある mxu.json を確認し、projectPath に interface.json を含むリソースフォルダーを指定してください。',
     loadingInterface: 'interface.json を読み込み中...',
     loadFailed: '読み込みに失敗しました',
     retry: '再試行',

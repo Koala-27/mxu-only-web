@@ -894,6 +894,8 @@ export default {
 
   // Loading screen
   loadingScreen: {
+    invalidProjectDirectory:
+      'Check mxu.json next to mxu.exe and make sure projectPath points to the resource package containing interface.json.',
     loadingInterface: 'Loading interface.json...',
     loadFailed: 'Loading Failed',
     retry: 'Retry',

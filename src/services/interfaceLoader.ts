@@ -41,21 +41,15 @@ export interface LoadResult {
   basePath: string;
   dataPath: string; // 数据目录（macOS: ~/Library/Application Support/MXU/，其他平台同 basePath）
   webServerPort?: number; // 后端 Web 服务器实际监听端口（浏览器模式下用于 WS 直连）
-  backendOS?: string; // 后端真实 OS（用于控制器过滤、更新匹配等；Tauri/HTTP 路径填充，dev 预览为空）
+  backendOS?: string; // 后端真实 OS（用于控制器过滤等；Tauri/HTTP 路径填充，dev 预览为空）
   backendArch?: string; // 后端真实架构
-}
-
-/**
- * 获取 exe 所在目录的绝对路径（Tauri 环境）
- */
-async function getExeDir(): Promise<string> {
-  return await invoke<string>('get_exe_dir');
 }
 
 /**
  * 获取应用数据目录的绝对路径（Tauri 环境）
  * - macOS: ~/Library/Application Support/MXU/
- * - Windows/Linux: exe 所在目录
+ * - Windows: 资源包目录
+ * - Linux: exe 所在目录
  */
 async function getDataDir(): Promise<string> {
   return await invoke<string>('get_data_dir');
@@ -425,11 +419,10 @@ function getDirectoryFromPath(filePath: string): string {
  *
  * basePath 是 interface.json 所在目录的绝对路径，所有相对路径（翻译文件、资源、图标等）都基于此目录
  *
- * Tauri 环境：从 exe 同目录加载，basePath 为 exe 目录的绝对路径
+ * Tauri 环境：从资源包目录加载，basePath 为该目录的绝对路径
  * 浏览器环境：从 HTTP 根路径加载（需要 public/interface.json），basePath 为空
  */
 export async function autoLoadInterface(): Promise<LoadResult> {
-  // interface.json 的路径（将来可配置）
   const interfacePath = 'interface.json';
   // 相对 basePath（interface.json 所在目录的相对路径部分）
   const relativeBasePath = getDirectoryFromPath(interfacePath);
@@ -437,9 +430,8 @@ export async function autoLoadInterface(): Promise<LoadResult> {
   // Tauri 环境：通过 Rust 读取本地文件
   if (isTauri()) {
     log.info('Tauri 环境，加载 interface.json');
-    // 获取 exe 目录的绝对路径作为 basePath
-    const exeDir = await getExeDir();
-    const basePath = relativeBasePath ? `${exeDir}/${relativeBasePath}` : exeDir;
+    const projectDir = await invoke<string>('get_project_dir');
+    const basePath = relativeBasePath ? `${projectDir}/${relativeBasePath}` : projectDir;
     log.info('basePath (绝对路径):', basePath);
 
     // 获取数据目录（macOS 使用 Application Support，其他平台同 basePath）

@@ -875,6 +875,8 @@ export default {
 
   // 로딩 화면
   loadingScreen: {
+    invalidProjectDirectory:
+      'mxu.exe와 같은 폴더의 mxu.json에서 projectPath가 interface.json이 들어 있는 리소스 폴더를 가리키는지 확인하세요.',
     loadingInterface: 'interface.json을 로드 중...',
     loadFailed: '로드 실패',
     retry: '다시 시도',

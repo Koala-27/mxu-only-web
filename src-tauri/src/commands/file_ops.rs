@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use super::utils::{get_app_data_dir, get_exe_directory, normalize_path};
+use super::utils::{get_app_data_dir, get_exe_directory, get_project_directory, normalize_path};
 
 /// 单个分卷 zip 的大小上限（字节）。
 const MAX_VOLUME_BYTES: u64 = 24_500_000;
@@ -323,16 +323,16 @@ fn collect_debug_subdir_files(
 }
 
 pub fn resolve_local_file_path(filename: &str) -> Result<PathBuf, String> {
-    let exe_dir = get_exe_directory()?;
-    let file_path = normalize_path(&exe_dir.join(filename).to_string_lossy());
-    // 防止路径穿越，确保仍在 exe 目录下
-    if !file_path.starts_with(&exe_dir) {
+    let project_dir = get_project_directory()?;
+    let file_path = normalize_path(&project_dir.join(filename).to_string_lossy());
+    // 防止路径穿越，确保仍在资源包目录下
+    if !file_path.starts_with(&project_dir) {
         return Err(format!("非法文件路径: {}", filename));
     }
     Ok(file_path)
 }
 
-/// 读取 exe 同目录下的文本文件
+/// 读取 资源包目录下的文本文件
 #[tauri::command]
 pub fn read_local_file(filename: String) -> Result<String, String> {
     let file_path = resolve_local_file_path(&filename)?;
@@ -342,7 +342,7 @@ pub fn read_local_file(filename: String) -> Result<String, String> {
         .map_err(|e| format!("读取文件失败 [{}]: {}", file_path.display(), e))
 }
 
-/// 读取 exe 同目录下的二进制文件，返回 base64 编码
+/// 读取 资源包目录下的二进制文件，返回 base64 编码
 #[tauri::command]
 pub fn read_local_file_base64(filename: String) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -356,7 +356,7 @@ pub fn read_local_file_base64(filename: String) -> Result<String, String> {
     Ok(STANDARD.encode(&data))
 }
 
-/// 检查 exe 同目录下的文件是否存在
+/// 检查 资源包目录下的文件是否存在
 #[tauri::command]
 pub fn local_file_exists(filename: String) -> Result<bool, String> {
     let file_path = resolve_local_file_path(&filename)?;
@@ -370,9 +370,21 @@ pub fn get_exe_dir() -> Result<String, String> {
     Ok(exe_dir.to_string_lossy().to_string())
 }
 
+/// 获取 interface.json 所在的资源包目录。
+#[tauri::command]
+pub fn get_project_dir() -> Result<String, String> {
+    get_project_directory()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .map_err(|error| {
+            log::error!("Failed to resolve project directory: {}", error);
+            "INVALID_PROJECT_DIRECTORY".to_string()
+        })
+}
+
 /// 获取应用数据目录路径
 /// - macOS: ~/Library/Application Support/MXU/
-/// - Windows/Linux: exe 所在目录
+/// - Windows: 资源包目录
+/// - Linux: exe 所在目录
 #[tauri::command]
 pub fn get_data_dir() -> Result<String, String> {
     let data_dir = get_app_data_dir()?;

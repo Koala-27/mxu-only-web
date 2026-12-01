@@ -344,7 +344,8 @@ pub fn emit_config_changed(app: &AppHandle, client_id: &str, revision: &str) {
 
 /// 获取应用数据目录
 /// - macOS: ~/Library/Application Support/MXU/
-/// - Windows/Linux: exe 所在目录（保持便携式部署）
+/// - Windows: 资源包目录
+/// - Linux: exe 所在目录
 pub fn get_app_data_dir() -> Result<PathBuf, String> {
     #[cfg(target_os = "macos")]
     {
@@ -357,10 +358,7 @@ pub fn get_app_data_dir() -> Result<PathBuf, String> {
     }
 
     #[cfg(not(target_os = "macos"))]
-    {
-        // Windows/Linux 保持便携式，使用 exe 所在目录
-        get_exe_directory()
-    }
+    get_project_directory()
 }
 
 /// 规范化路径：移除冗余的 `.`、处理 `..`、统一分隔符
@@ -402,10 +400,70 @@ pub fn get_logs_dir() -> PathBuf {
         .join("debug")
 }
 
-/// 获取运行时项目目录（内部使用）：macOS `.app` 内没有 `interface.json` 时为 `.app` 所在目录，否则为可执行文件所在目录。
+/// 获取 MXU 安装目录：macOS `.app` 内没有 `interface.json` 时为 `.app` 所在目录，否则为可执行文件所在目录。
 pub fn get_exe_directory() -> Result<PathBuf, String> {
     let exe_path = std::env::current_exe().map_err(|e| format!("获取 exe 路径失败: {}", e))?;
     project_dir_for_executable(&exe_path).ok_or_else(|| "无法获取 exe 所在目录".to_string())
+}
+
+/// 获取本次运行使用的资源包目录，可与 MXU 安装目录分开。
+pub fn get_project_directory() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    {
+        // 单实例检查也在 Tauri 初始化前使用此路径，保证进程内所有消费者读取同一份配置。
+        static PROJECT_DIRECTORY: std::sync::OnceLock<Result<PathBuf, String>> =
+            std::sync::OnceLock::new();
+        PROJECT_DIRECTORY.get_or_init(read_project_directory).clone()
+    }
+
+    #[cfg(not(windows))]
+    get_exe_directory()
+}
+
+#[cfg(windows)]
+fn read_project_directory() -> Result<PathBuf, String> {
+    use std::path::Component;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct LauncherConfig {
+        project_path: Option<PathBuf>,
+    }
+
+    let exe_dir = get_exe_directory()?;
+    let config_path = exe_dir.join("mxu.json");
+    let content = match std::fs::read_to_string(&config_path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(exe_dir),
+        Err(error) => return Err(format!("{}: {}", config_path.display(), error)),
+    };
+    let content = content.trim_start_matches('\u{feff}');
+    if content.trim().is_empty() {
+        return Ok(exe_dir);
+    }
+    let config: LauncherConfig = serde_json::from_str(content)
+        .map_err(|error| format!("{}: {}", config_path.display(), error))?;
+    let Some(path) = config.project_path else {
+        return Ok(exe_dir);
+    };
+    if path.as_os_str().is_empty()
+        || (!path.is_absolute()
+            && (path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)))))
+    {
+        return Err(format!("{}: invalid projectPath", config_path.display()));
+    }
+
+    let path = if path.is_absolute() { path } else { exe_dir.join(path) };
+    let project_dir = normalize_path(&path.to_string_lossy());
+    if !project_dir.join("interface.json").is_file() {
+        return Err(format!(
+            "{}: interface.json not found in {}",
+            config_path.display(),
+            project_dir.display()
+        ));
+    }
+
+    Ok(project_dir)
 }
 
 fn project_dir_for_executable(exe_path: &std::path::Path) -> Option<PathBuf> {
@@ -491,7 +549,19 @@ mod tests {
 
 /// 获取运行时项目目录下的 maafw 子目录
 pub fn get_maafw_dir() -> Result<PathBuf, String> {
-    Ok(get_exe_directory()?.join("maafw"))
+    Ok(get_project_directory()?.join("maafw"))
+}
+
+/// 加载 MaaFramework，并让 Windows 能从运行库所在目录查找依赖 DLL。
+pub fn load_maa_library(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        if winsafe::SetDllDirectory(Some(&dir.to_string_lossy())).is_err() {
+            log::warn!("SetDllDirectoryW failed for {:?}", dir);
+        }
+    }
+
+    maa_framework::load_library(path)
 }
 
 /// 构建 User-Agent 字符串

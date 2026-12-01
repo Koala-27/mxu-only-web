@@ -166,7 +166,7 @@ export const maaService = {
   },
   /**
    * 初始化 MaaFramework
-   * @param libDir MaaFramework 库目录（可选，默认从 exe 目录/maafw 加载）
+   * @param libDir MaaFramework 库目录（可选，默认从资源包的 maafw 目录加载）
    * @returns 版本号
    */
   async init(libDir?: string): Promise<string> {

@@ -853,6 +853,8 @@ export default {
 
   // 加载屏幕
   loadingScreen: {
+    invalidProjectDirectory:
+      '请检查 mxu.exe 同目录下的 mxu.json，确保 projectPath 指向包含 interface.json 的资源包目录。',
     loadingInterface: '正在加载 interface.json...',
     loadFailed: '加载失败',
     retry: '重试',

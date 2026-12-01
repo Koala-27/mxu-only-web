@@ -6,7 +6,7 @@ use super::maa_agent::{spawn_child_output_reader, AgentOutputBatcher, ChildOutpu
 use super::types::MaaState;
 use super::types::SystemInfo;
 use super::types::WebView2DirInfo;
-use super::utils::get_maafw_dir;
+use super::utils::{get_maafw_dir, load_maa_library};
 use clap::Parser;
 use log::info;
 use log::warn;
@@ -798,7 +798,7 @@ pub async fn retry_load_maa_library() -> Result<String, String> {
     #[cfg(target_os = "linux")]
     let dll_path = maafw_dir.join("libMaaFramework.so");
 
-    maa_framework::load_library(&dll_path).map_err(|e| e.to_string())?;
+    load_maa_library(&dll_path)?;
 
     let version = maa_framework::maa_version().to_string();
     info!("MaaFramework loaded successfully, version: {}", version);

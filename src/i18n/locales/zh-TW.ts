@@ -847,6 +847,8 @@ export default {
 
   // 載入畫面
   loadingScreen: {
+    invalidProjectDirectory:
+      '請檢查 mxu.exe 同目錄下的 mxu.json，確認 projectPath 指向包含 interface.json 的資源包目錄。',
     loadingInterface: '正在載入 interface.json...',
     loadFailed: '載入失敗',
     retry: '重試',

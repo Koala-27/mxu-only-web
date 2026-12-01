@@ -125,10 +125,10 @@ pub fn is_enabled() -> bool {
 
 fn read_enabled_setting() -> Option<bool> {
     use crate::commands::app_config::{make_config_filename, parse_jsonc};
-    use crate::commands::utils::{get_app_data_dir, get_exe_directory};
+    use crate::commands::utils::{get_app_data_dir, get_project_directory};
 
     // 配置文件名由 interface.json 的 name 决定，与 AppConfigState 保持一致
-    let interface = std::fs::read_to_string(get_exe_directory().ok()?.join("interface.json"))
+    let interface = std::fs::read_to_string(get_project_directory().ok()?.join("interface.json"))
         .ok()
         .and_then(|content| parse_jsonc(&content).ok());
     let project_name = interface

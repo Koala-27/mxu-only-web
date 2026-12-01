@@ -22,7 +22,7 @@ use super::types::{
     AdbDevice, ConnectionStatus, ControllerConfig, GamescopeInstance, MaaState, TaskStatus,
     VersionCheckResult, Win32Window,
 };
-use super::utils::{emit_callback_event, get_maafw_dir, handle_task_callback, normalize_path};
+use super::utils::{emit_callback_event, get_maafw_dir, handle_task_callback, load_maa_library, normalize_path};
 
 /// MaaFramework 最小支持版本
 const MIN_MAAFW_VERSION: &str = "5.12.1";
@@ -421,7 +421,7 @@ fn publish_controller_connection(
 // ============================================================================
 
 /// 初始化 MaaFramework
-/// 如果提供 lib_dir 则使用该路径，否则自动从 exe 目录/maafw 加载
+/// 如果提供 lib_dir 则使用该路径，否则自动从资源包的 maafw 目录加载
 #[tauri::command]
 pub fn maa_init(state: State<Arc<MaaState>>, lib_dir: Option<String>) -> Result<String, String> {
     info!("maa_init called, lib_dir: {:?}", lib_dir);
@@ -440,22 +440,6 @@ pub fn maa_init(state: State<Arc<MaaState>>, lib_dir: Option<String>) -> Result<
         );
         error!("{}", err);
         return Err(err);
-    }
-
-    // Windows: 将 lib_dir 添加到 DLL 搜索路径，确保依赖 DLL 能被找到
-    #[cfg(windows)]
-    {
-        let dll_dir = if lib_path.is_file() {
-            lib_path.parent().unwrap_or(&lib_path)
-        } else {
-            &lib_path
-        };
-
-        debug!("SetDllDirectoryW set to {:?}", dll_dir);
-        let result = winsafe::SetDllDirectory(Some(&dll_dir.to_string_lossy()));
-        if result.is_err() {
-            warn!("SetDllDirectoryW failed");
-        }
     }
 
     // 先设置 lib_dir
@@ -483,7 +467,7 @@ pub fn maa_init(state: State<Arc<MaaState>>, lib_dir: Option<String>) -> Result<
         lib_path.join(name)
     };
 
-    match maa_framework::load_library(&dll_path) {
+    match load_maa_library(&dll_path) {
         Ok(()) => info!("maa_init library loaded successfully"),
         Err(e) if e.contains("already loaded") => {
             info!("maa_init library already loaded, skipping");
@@ -550,7 +534,7 @@ pub fn maa_check_version(state: State<Arc<MaaState>>) -> Result<VersionCheckResu
         #[cfg(target_os = "linux")]
         let dll_path = dir.join("libMaaFramework.so");
 
-        if let Err(e) = maa_framework::load_library(&dll_path) {
+        if let Err(e) = load_maa_library(&dll_path) {
             if !e.contains("already loaded") {
                 error!(
                     "Failed to load MaaFramework library from {:?}: {:?}",

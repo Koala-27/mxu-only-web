@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use log::info;
 
-use super::utils::{get_app_data_dir, get_exe_directory};
+use super::utils::get_app_data_dir;
+#[cfg(not(windows))]
+use super::utils::get_exe_directory;
 
 fn ensure_download_path(path: &std::path::Path) -> Result<(), String> {
     #[cfg(any(target_os = "macos", test))]
@@ -113,7 +115,11 @@ pub fn cleanup_dir_contents(dir: &std::path::Path) -> (usize, usize) {
 
 /// 获取 cache/old 目录路径（启动清理也使用此路径，保证与移入旧文件的位置一致）
 pub fn get_old_dir() -> Result<PathBuf, String> {
-    old_dir_for_executable(&get_exe_directory()?, get_app_data_dir)
+    #[cfg(windows)]
+    let dir = get_app_data_dir()?;
+    #[cfg(not(windows))]
+    let dir = get_exe_directory()?;
+    old_dir_for_executable(&dir, get_app_data_dir)
 }
 
 fn old_dir_for_executable(

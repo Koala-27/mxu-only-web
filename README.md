@@ -48,6 +48,20 @@ your-project/
 > [!IMPORTANT]
 > macOS 请将 `mxu.app` 放在项目目录中，与 `interface.json`、`maafw` 和 `resource` 并列，而不要单独移动到“应用程序”目录。`mxu.app` 需要保持这个目录结构才能找到项目资源并发送系统通知；如果使用多个项目，请为每个项目目录各放一份。
 
+### Windows 外部资源包
+
+可以将 `mxu.exe` 单独放在 `D:\.Database\Program_App_Data\Code\App\Stable-Channels\MXU`，在同目录的 `mxu.json` 中配置 MaaEnd 资源包：
+
+```json
+{
+  "projectPath": "D:\\.Database\\Program_App_Data\\Code\\App\\Stable-Channels\\MaaEnd-win-Stable"
+}
+```
+
+`projectPath` 指向包含 `interface.json`、`maafw` 和项目资源的目录。相对路径以 `mxu.exe` 所在目录为基准。修改后重启 MXU。未设置 `projectPath` 时，MXU 继续从可执行文件所在目录加载资源。
+
+用户配置（`config`）和日志（`debug`）仍保存在 MaaEnd 资源包内。原来同目录部署时的配置可直接沿用。
+
 ### 命令行参数
 
 MXU 支持以下启动参数：

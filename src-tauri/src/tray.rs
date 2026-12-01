@@ -119,27 +119,27 @@ pub fn handle_close_requested(app: &AppHandle) -> bool {
 }
 
 /// 更新托盘图标
-/// icon_path: 图标文件的相对路径（相对于 exe 目录）
+/// icon_path: 资源包目录中的图标路径
 pub fn update_tray_icon(icon_path: &str) -> Result<(), String> {
     // 路径安全校验：禁止路径遍历
     if icon_path.contains("..") {
         return Err("Invalid icon path: path traversal not allowed".to_string());
     }
 
-    // 获取运行时项目目录（macOS `.app` 下为应用包所在目录）
-    let exe_dir = crate::commands::utils::get_exe_directory()?;
+    // 获取资源包目录（macOS `.app` 下为应用包所在目录）
+    let project_dir = crate::commands::utils::get_project_directory()?;
 
-    let full_path = exe_dir.join(icon_path);
+    let full_path = project_dir.join(icon_path);
 
-    // 校验最终路径是否在 exe 目录内
+    // 校验最终路径是否在资源包目录内
     let canonical_path = full_path
         .canonicalize()
         .map_err(|e| format!("Failed to resolve icon path: {}", e))?;
-    let canonical_exe_dir = exe_dir
+    let canonical_project_dir = project_dir
         .canonicalize()
-        .map_err(|e| format!("Failed to resolve exe directory: {}", e))?;
+        .map_err(|e| format!("Failed to resolve project directory: {}", e))?;
 
-    let allowed = canonical_path.starts_with(&canonical_exe_dir);
+    let allowed = canonical_path.starts_with(&canonical_project_dir);
     #[cfg(target_os = "macos")]
     let allowed = allowed
         || std::env::current_exe()
