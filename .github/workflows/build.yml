@@ -1,30 +1,6 @@
 name: build
 
 on:
-  push:
-    tags:
-      - "v*"
-    branches:
-      - "**"
-    paths:
-      - ".github/workflows/build.yml"
-      - "src/**"
-      - "src-tauri/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "vite.config.ts"
-
-  pull_request:
-    branches:
-      - "**"
-    paths:
-      - ".github/workflows/build.yml"
-      - "src/**"
-      - "src-tauri/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "vite.config.ts"
-
   workflow_dispatch:
 
 jobs:
@@ -54,10 +30,6 @@ jobs:
   windows:
     needs: meta
     runs-on: windows-latest
-    strategy:
-      matrix:
-        arch: [x86_64, aarch64]
-      fail-fast: false
 
     steps:
       - name: Checkout
@@ -75,13 +47,13 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.arch == 'x86_64' && 'x86_64-pc-windows-msvc' || 'aarch64-pc-windows-msvc' }}
+          targets: x86_64-pc-windows-msvc
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
-          shared-key: "windows-${{ matrix.arch }}"
+          shared-key: "windows-x86_64"
           cache-on-failure: true
 
       - name: Install frontend dependencies
@@ -100,13 +72,13 @@ jobs:
           echo "Updated version to $VERSION"
 
       - name: Build Tauri app
-        run: pnpm tauri build --no-bundle --target ${{ matrix.arch == 'x86_64' && 'x86_64-pc-windows-msvc' || 'aarch64-pc-windows-msvc' }}
+        run: pnpm tauri build --no-bundle --target x86_64-pc-windows-msvc
 
       - name: Prepare artifacts
         shell: bash
         run: |
           mkdir -p install
-          TARGET_DIR="src-tauri/target/${{ matrix.arch == 'x86_64' && 'x86_64-pc-windows-msvc' || 'aarch64-pc-windows-msvc' }}/release"
+          TARGET_DIR="src-tauri/target/x86_64-pc-windows-msvc/release"
           cp -r "$TARGET_DIR/mxu.exe" install/ || true
           cp -r "$TARGET_DIR/mxu.pdb" install/ || true
           cp LICENSE README.md install/ || true
@@ -116,146 +88,8 @@ jobs:
         uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: MXU-win-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}
+          name: MXU-win-x86_64-${{ needs.meta.outputs.tag }}
           path: "install"
-
-  linux:
-    needs: meta
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
-    strategy:
-      matrix:
-        arch: [x86_64, aarch64]
-      fail-fast: false
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 20
-          cache: "pnpm"
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "src-tauri -> target"
-          shared-key: "linux-${{ matrix.arch }}"
-          cache-on-failure: true
-
-      - name: Install frontend dependencies
-        run: pnpm install
-
-      - name: Update version
-        run: |
-          VERSION="${{ needs.meta.outputs.version }}"
-          # Update package.json
-          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" package.json
-          # Update tauri.conf.json
-          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" src-tauri/tauri.conf.json
-          # Update Cargo.toml (only the package version at line start, not dependency versions)
-          sed -i "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" src-tauri/Cargo.toml
-          echo "Updated version to $VERSION"
-
-      - name: Build Tauri app
-        run: pnpm tauri build --no-bundle
-
-      - name: Prepare artifacts
-        run: |
-          mkdir -p install
-          cp -r src-tauri/target/release/mxu install/ || true
-          cp LICENSE README.md install/ || true
-          ls -la install/
-          tar -czvf MXU-linux-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}.tar.gz -C install .
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: MXU-linux-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}
-          path: "MXU-linux-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}.tar.gz"
-
-  macos:
-    needs: meta
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        arch: [x86_64, aarch64]
-      fail-fast: false
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 20
-          cache: "pnpm"
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.arch == 'x86_64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "src-tauri -> target"
-          shared-key: "macos-${{ matrix.arch }}"
-          cache-on-failure: true
-
-      - name: Install frontend dependencies
-        run: pnpm install
-
-      - name: Update version
-        run: |
-          VERSION="${{ needs.meta.outputs.version }}"
-          # Update package.json
-          sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" package.json
-          # Update tauri.conf.json
-          sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" src-tauri/tauri.conf.json
-          # Update Cargo.toml (only the package version at line start, not dependency versions)
-          sed -i '' "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" src-tauri/Cargo.toml
-          echo "Updated version to $VERSION"
-
-      - name: Build Tauri app
-        run: pnpm tauri build --bundles app --target ${{ matrix.arch == 'x86_64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
-
-      - name: Prepare artifacts
-        run: |
-          TARGET_DIR="src-tauri/target/${{ matrix.arch == 'x86_64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}/release"
-          APP_PATH="$TARGET_DIR/bundle/macos/mxu.app"
-          test -x "$APP_PATH/Contents/MacOS/mxu"
-          BUNDLE_ID=$(plutil -extract CFBundleIdentifier raw "$APP_PATH/Contents/Info.plist")
-          test "$BUNDLE_ID" = "com.misteo.mxu"
-          mkdir -p install
-          cp -R "$APP_PATH" install/
-          cp LICENSE README.md install/ || true
-          ls -la install/
-          tar -czvf MXU-macos-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}.tar.gz -C install .
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: MXU-macos-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}
-          path: "MXU-macos-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}.tar.gz"
 
   changelog:
     name: Generate changelog
@@ -281,7 +115,7 @@ jobs:
 
   release:
     if: ${{ needs.meta.outputs.is-release == 'true' }}
-    needs: [meta, windows, linux, macos, changelog]
+    needs: [meta, windows, changelog]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -298,13 +132,7 @@ jobs:
           for dir in */; do
             name="${dir%/}"
             cd "$name"
-            # Linux and macOS artifacts are already tgz files, just move them
-            if ls *.tar.gz 1> /dev/null 2>&1; then
-              mv *.tar.gz ../
-            else
-              # Windows artifacts need to be zipped
-              zip -r "../${name}.zip" .
-            fi
+            zip -r "../${name}.zip" .
             cd ..
           done
           ls -la
@@ -317,8 +145,6 @@ jobs:
           draft: false
           prerelease: false
           body: ${{ needs.changelog.outputs.release_body }}
-          files: |
-            artifacts/*.zip
-            artifacts/*.tar.gz
+          files: artifacts/*.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
