@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { maaService } from '@/services/maaService';
 import { useAppStore } from '@/stores/appStore';
 import { resolveI18nText } from '@/services/contentResolver';
-import { isDebugVersion } from '@/services/updateService';
 import type { ResourceItem, ControllerItem } from '@/types/interface';
 import { startGlobalCallbackListener, waitForResResult } from './callbackCache';
 import { computeBaseResourcePaths, computeAttachResourcePaths } from '@/utils/resourcePath';
@@ -70,24 +69,20 @@ export function useResourceLoading({
         }
 
         // Hash check: after base resource loaded, before attach
-        if (resource.hash) {
-          const piVersion = useAppStore.getState().projectInterface?.version;
-          const skipCheck = import.meta.env.DEV || isDebugVersion(piVersion);
-          if (!skipCheck) {
-            try {
-              const actualHash = await maaService.getResourceHash(instanceId);
-              if (actualHash && actualHash !== resource.hash) {
-                addLog(instanceId, {
-                  type: 'warning',
-                  message: t('resource.hashMismatch', {
-                    expected: resource.hash,
-                    actual: actualHash,
-                  }),
-                });
-              }
-            } catch {
-              // hash check is best-effort
+        if (resource.hash && !import.meta.env.DEV) {
+          try {
+            const actualHash = await maaService.getResourceHash(instanceId);
+            if (actualHash && actualHash !== resource.hash) {
+              addLog(instanceId, {
+                type: 'warning',
+                message: t('resource.hashMismatch', {
+                  expected: resource.hash,
+                  actual: actualHash,
+                }),
+              });
             }
+          } catch {
+            // hash check is best-effort
           }
         }
 

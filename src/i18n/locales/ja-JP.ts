@@ -71,8 +71,6 @@ export default {
     appearance: '外観',
     hotkeys: 'ショートカットキー',
     general: '一般',
-    scheduledUpdateCheck: '更新の定時確認',
-    scheduledUpdateCheckTime: '毎日の確認時刻（現地時間）',
     taskSettings: 'タスク設定',
     taskSettingsEmpty: '表示できる設定項目がありません',
     language: '言語',
@@ -757,100 +755,6 @@ export default {
   },
 
   // MirrorChyan アップデート
-  mirrorChyan: {
-    title: 'アップデート',
-    debugModeNotice: 'デバッグバージョンのため、自動更新機能が無効になっています',
-    channel: '更新チャンネル',
-    channelStable: '安定版',
-    channelBeta: 'ベータ版',
-    cdk: 'Mirror醤 CDK',
-    cdkPlaceholder: 'CDK を入力（任意）',
-    serviceName: 'Mirror醤',
-    cdkHintAfterLink:
-      ' は独立したサードパーティの高速ダウンロードサービスで、有料サブスクリプションが必要です。これは「{{projectName}}」の料金ではありません。運営費はサブスクリプション収入で賄われ、一部は開発者に還元されます。CDK を購読して高速ダウンロードをお楽しみください。CDK を入力しない場合、GitHub からダウンロードします。失敗した場合は、ネットワークプロキシを設定してください。',
-    getCdk: 'CDKをお持ちでない方はこちら',
-    cdkHint: 'CDK が正しいか、または有効期限が切れていないか確認してください',
-    slowDownloadHint: '他の入手先',
-    checkUpdate: '更新を確認',
-    checking: '確認中...',
-    upToDate: '最新バージョンです ({{version}})',
-    newVersion: '新しいバージョンが利用可能',
-    currentVersion: '現在のバージョン',
-    latestVersion: '最新バージョン',
-    releaseNotes: 'リリースノート',
-    downloadNow: '今すぐダウンロード',
-    later: '後で通知',
-    dismiss: 'このバージョンをスキップ',
-    noReleaseNotes: 'リリースノートはありません',
-    checkFailed: '更新の確認に失敗しました',
-    checkFailedHint: 'ネットワーク接続を確認して再試行してください',
-    downloading: 'ダウンロード中',
-    downloadComplete: 'ダウンロード完了',
-    downloadFailed: 'ダウンロードに失敗しました',
-    viewDetails: '詳細を表示',
-    noDownloadUrl:
-      'ダウンロード URL がありません。CDK を入力するか、ネットワーク環境を確認してください',
-    openFolder: 'フォルダを開く',
-    retry: '再試行',
-    preparingDownload: 'ダウンロードを準備中...',
-    downloadFromGitHub: 'GitHub からダウンロード',
-    downloadFromMirrorChyan: 'Mirror醤 CDN からダウンロード',
-    // アップデートインストール
-    installing: 'アップデートをインストール中...',
-    installComplete: 'インストール完了',
-    installFailed: 'インストールに失敗しました',
-    installErrors: {
-      gzipValidationFailed: 'gzip アーカイブの検証に失敗しました',
-      packageMissing: '更新パッケージが見つかりません。再度ダウンロードしてください',
-      packageCorrupt: '更新パッケージが破損しています。再度ダウンロードしてください（{{detail}}）',
-      extractFailed:
-        '更新パッケージの展開に失敗しました。セキュリティソフトにブロックされた可能性があります（{{detail}}）',
-      rolledBack: '更新に失敗したため、更新前のバージョンに戻しました（{{detail}}）',
-      exeMissing:
-        'プログラムファイルが見つかりません。セキュリティソフトに削除または隔離された可能性があります。インストールフォルダをセキュリティソフトの除外リストに追加してから、更新を再度ダウンロードしてください',
-    },
-    signedAppUpdateUnsupported:
-      'macOS アプリ内の上書き更新はできません。アプリを終了して新しいバージョン全体をインストールしてください。手動でファイルを置き換えた場合は再署名が必要です。ダウンロード済みの更新ファイルは保持されます。',
-    installNow: '今すぐインストール',
-    installUpdate: 'アップデートをインストール',
-    installStages: {
-      extracting: '解凍中...',
-      checking: 'アップデートタイプを確認中...',
-      applying: 'アップデートを適用中...',
-      cleanup: '一時ファイルを削除中...',
-      done: 'アップデート完了',
-      incremental: '差分アップデート',
-      full: 'フルアップデート',
-      fallback: 'フォールバック更新を実行中...',
-    },
-    restartRequired: 'アップデートがインストールされました。変更を適用するには再起動してください',
-    restartNow: '今すぐ再起動',
-    restarting: '再起動中...',
-    installerOpened: 'インストーラーが開きました',
-    installerOpenedHint:
-      'インストーラーの操作を完了してください。インストール完了後、このアプリを再起動してください',
-    // アップデート完了後
-    updateCompleteTitle: 'アップデート完了',
-    updateCompleteMessage: '最新バージョンへのアップデートに成功しました',
-    previousVersion: '更新前のバージョン',
-    gotIt: '了解',
-    // MirrorChyan API エラーコード
-    errors: {
-      1001: 'パラメータが正しくありません。設定を確認してください',
-      7001: 'CDK の有効期限が切れています。更新するか、別の CDK をご利用ください',
-      7002: 'CDK が無効です。入力を確認してください',
-      7003: 'CDK の今日のダウンロード回数が上限に達しました',
-      7004: 'CDK タイプがリソースと一致しません',
-      7005: 'CDK がブロックされています。サポートにお問い合わせください',
-      8001: '現在の OS/アーキテクチャでは利用できるリソースがありません',
-      8002: 'OS パラメータが無効です',
-      8003: 'アーキテクチャパラメータが無効です',
-      8004: '更新チャンネルパラメータが無効です',
-      1: 'サービスエラーが発生しました。後でもう一度お試しください',
-      unknown: '不明なエラー ({{code}}): {{message}}',
-      negative: 'サーバーエラーが発生しました。テクニカルサポートにお問い合わせください',
-    },
-  },
 
   // スケジュール
   schedule: {
@@ -1034,13 +938,4 @@ export default {
     exit: '終了',
   },
   // プロキシ設定
-  proxy: {
-    title: 'ネットワークプロキシ',
-    url: 'プロキシ URL',
-    urlPlaceholder: '例：http://127.0.0.1:7890',
-    urlHint: 'HTTP/SOCKS5 をサポート、空欄でプロキシを無効化',
-    urlHintDisabled: 'Mirror醤 CDK が入力されているため、プロキシは無効です',
-    invalid: 'プロキシ URL の形式が正しくありません',
-    examples: '形式の例',
-  },
 };

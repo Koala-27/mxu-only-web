@@ -886,28 +886,15 @@ try {
     const { useAppStore } = await import('/src/stores/appStore.ts');
     const store = useAppStore.getState();
     const previous = {
-      updateInfo: store.updateInfo,
       recentlyClosed: store.recentlyClosed,
-      showUpdateDialog: store.showUpdateDialog,
     };
     useAppStore.setState({
       recentlyClosed: [
         { id: 'skin-closed-fixture', name: '已关闭的示例', closedAt: Date.now(), tasks: [] },
       ],
     });
-    store.setUpdateInfo({
-      hasUpdate: true,
-      versionName: '0.0.1-preview',
-      releaseNote: '受控界面预览，无可下载文件。',
-    });
     return previous;
   });
-  // The host announces an update automatically. Close that first announcement,
-  // then open each popup through its real button below without downloading anything.
-  const updatePopover = page.locator('[data-skin-slot="update-popover"]');
-  await updatePopover.waitFor();
-  await page.mouse.click(2, 2);
-  await updatePopover.waitFor({ state: 'detached' });
   for (const [width, height] of [
     [850, 525],
     [390, 844],
@@ -915,30 +902,25 @@ try {
     await page.setViewportSize({ width, height });
     for (const skinId of skins) {
       await setAppearance(skinId, 'light');
-      for (const [title, slot] of [
-        ['发现新版本', 'update-popover'],
-        ['最近关闭', 'recently-closed-popover'],
-      ]) {
-        const popup = page.locator(`[data-skin-slot="${slot}"]`);
-        await page.getByTitle(title, { exact: true }).click();
-        await popup.waitFor();
-        assert(
-          await popup.evaluate((element) => {
-            const box = element.getBoundingClientRect();
-            return (
-              box.width > 0 &&
-              box.height > 0 &&
-              box.left >= 0 &&
-              box.top >= 0 &&
-              box.right <= innerWidth + 1 &&
-              box.bottom <= innerHeight + 1
-            );
-          }),
-          `${skinId} ${width}x${height}: ${slot} must remain entirely inside the viewport`,
-        );
-        await page.mouse.click(2, 2);
-        await popup.waitFor({ state: 'detached' });
-      }
+      const popup = page.locator('[data-skin-slot="recently-closed-popover"]');
+      await page.getByTitle('最近关闭', { exact: true }).click();
+      await popup.waitFor();
+      assert(
+        await popup.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return (
+            box.width > 0 &&
+            box.height > 0 &&
+            box.left >= 0 &&
+            box.top >= 0 &&
+            box.right <= innerWidth + 1 &&
+            box.bottom <= innerHeight + 1
+          );
+        }),
+        `${skinId} ${width}x${height}: recently-closed popover must remain entirely inside the viewport`,
+      );
+      await page.mouse.click(2, 2);
+      await popup.waitFor({ state: 'detached' });
     }
   }
   await page.evaluate(async (previous) => {
@@ -946,7 +928,7 @@ try {
     useAppStore.setState(previous);
   }, priorPopoverState);
   checks.push(
-    'native update and recently-closed popovers open, fit and dismiss from both skins at 850x525 and 390x844 without downloading or reopening',
+    'the recently-closed popover opens, fits and dismisses in both skins at 850x525 and 390x844',
   );
 
   for (const language of ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR']) {

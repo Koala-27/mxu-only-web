@@ -9,9 +9,7 @@ import type {
   MxuConfig,
   WindowSize,
   WindowPosition,
-  UpdateChannel,
   MirrorChyanSettings,
-  ProxySettings,
   RecentlyClosedInstance,
   ScreenshotFrameRate,
   HotkeySettings,
@@ -50,44 +48,6 @@ export type PageView = 'main' | 'settings';
 export interface ScheduleExecutionInfo {
   policyName: string;
   startTime: number; // timestamp
-}
-
-// 更新信息类型
-export interface UpdateInfo {
-  hasUpdate: boolean;
-  versionName: string;
-  releaseNote: string;
-  downloadUrl?: string;
-  updateType?: 'incremental' | 'full';
-  channel?: string;
-  fileSize?: number;
-  filename?: string;
-  downloadSource?: 'mirrorchyan' | 'github';
-  // MirrorChyan API 错误信息
-  errorCode?: number;
-  errorMessage?: string;
-}
-
-// 下载进度类型
-export interface DownloadProgress {
-  downloadedSize: number;
-  totalSize: number;
-  speed: number;
-  progress: number; // 0-100
-}
-
-// 下载状态类型
-export type DownloadStatus = 'idle' | 'downloading' | 'completed' | 'failed';
-
-// 安装状态类型
-export type InstallStatus = 'idle' | 'installing' | 'completed' | 'failed';
-
-// 更新完成信息（重启后显示）
-export interface JustUpdatedInfo {
-  previousVersion: string;
-  newVersion: string;
-  releaseNote: string;
-  channel?: string;
 }
 
 // 全局快捷键注册失败信息
@@ -140,10 +100,6 @@ export interface AppState {
   // 当前页面
   currentPage: PageView;
   setCurrentPage: (page: PageView) => void;
-
-  /** 进入设置页后需要自动滚动到的分区 id（如 'update'），由 SettingsPage 消费后清空 */
-  settingsTargetSection: string | null;
-  setSettingsTargetSection: (section: string | null) => void;
 
   // 调试选项（不落盘，每次启动默认关闭）
   saveDraw: boolean;
@@ -374,20 +330,8 @@ export interface AppState {
   windowPosition: WindowPosition | undefined;
   setWindowPosition: (position: WindowPosition | undefined) => void;
 
-  // MirrorChyan 更新设置
+  // 旧版配置中的更新设置，保留用于遥测环境和配置兼容
   mirrorChyanSettings: MirrorChyanSettings;
-  setMirrorChyanCdk: (cdk: string) => void;
-  setMirrorChyanChannel: (channel: UpdateChannel) => void;
-
-  // 定时检查更新
-  scheduledUpdateCheckEnabled: boolean;
-  scheduledUpdateCheckTime: string;
-  setScheduledUpdateCheckEnabled: (enabled: boolean) => void;
-  setScheduledUpdateCheckTime: (time: string) => void;
-
-  // 代理设置
-  proxySettings: ProxySettings | undefined;
-  setProxySettings: (settings: ProxySettings | undefined) => void;
 
   // 快捷键设置
   hotkeys: HotkeySettings;
@@ -446,11 +390,6 @@ export interface AppState {
   isAutoStartMode: boolean;
   setIsAutoStartMode: (mode: boolean) => void;
 
-  // 本次进程内自动执行（autostart / autoRunOnLaunch）的任务是否已成功启动过
-  // 用于更新重启后避免重复执行同一批自动任务
-  autoTasksRanInSession: boolean;
-  setAutoTasksRanInSession: (ran: boolean) => void;
-
   // 启动后自动执行的实例 ID
   autoStartInstanceId: string | undefined;
   setAutoStartInstanceId: (id: string | undefined) => void;
@@ -469,39 +408,6 @@ export interface AppState {
 
   /** 前置动作轮询设备就绪后、连接前的额外延迟秒数（默认 5，仅通过编辑 mxu.json 修改） */
   preActionConnectDelaySec: number;
-
-  // 更新检查状态
-  updateInfo: UpdateInfo | null;
-  updateCheckLoading: boolean;
-  showUpdateDialog: boolean;
-  setUpdateInfo: (info: UpdateInfo | null) => void;
-  setUpdateCheckLoading: (loading: boolean) => void;
-  setShowUpdateDialog: (show: boolean) => void;
-
-  // 下载状态
-  downloadStatus: DownloadStatus;
-  downloadProgress: DownloadProgress | null;
-  downloadSavePath: string | null;
-  /** 下载速度持续低于阈值的起始时间戳，速度回升或下载结束时置为 null */
-  slowDownloadSince: number | null;
-  setDownloadStatus: (status: DownloadStatus) => void;
-  setDownloadProgress: (progress: DownloadProgress | null) => void;
-  setDownloadSavePath: (path: string | null) => void;
-  resetDownloadState: () => void;
-
-  // 安装状态
-  showInstallConfirmModal: boolean;
-  installStatus: InstallStatus;
-  installError: string | null;
-  justUpdatedInfo: JustUpdatedInfo | null;
-  /** 自动安装待执行标记（由 tryAutoInstallUpdate 设置，InstallConfirmModal 消费） */
-  autoInstallPending: boolean;
-  setShowInstallConfirmModal: (show: boolean) => void;
-  setInstallStatus: (status: InstallStatus) => void;
-  setInstallError: (error: string | null) => void;
-  setJustUpdatedInfo: (info: JustUpdatedInfo | null) => void;
-  setAutoInstallPending: (pending: boolean) => void;
-  resetInstallState: () => void;
 
   // 最近关闭的实例
   recentlyClosed: RecentlyClosedInstance[];

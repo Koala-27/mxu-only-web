@@ -1,12 +1,6 @@
 import { FocusDialogs } from '@/components/FocusDialogs';
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import {
-  useAppStore,
-  captureConfigForDraft,
-  flushSaveConfig,
-  type DownloadProgress,
-  type UpdateInfo,
-} from '@/stores/appStore';
+import { useAppStore, captureConfigForDraft, flushSaveConfig } from '@/stores/appStore';
 import {
   TitleBar,
   TabBar,
@@ -39,28 +33,14 @@ import {
   suspendConfigSync,
   saveConfigForUnload,
   resolveI18nText,
-  checkAndPrepareDownload,
   maaService,
-  proxySettingsForUpdateDownload,
   stopInstanceTasksAndExitApp,
 } from '@/services';
 import type { ConfigRecoveryNotice } from '@/services';
 import { isConfigRevisionError, type ConfigChangedEvent } from '@/utils/configSync';
 import { clearIconDataUrlCache, loadIconAsDataUrl } from '@/services/contentResolver';
 import * as wsService from '@/services/wsService';
-import {
-  downloadUpdate,
-  getUpdateSavePath,
-  consumeUpdateCompleteInfo,
-  savePendingUpdateInfo,
-  getPendingUpdateInfo,
-  hasInstallFailedInSession,
-  clearPendingUpdateInfo,
-  isDebugVersion,
-} from '@/services/updateService';
-import { initTelemetry, isTelemetryBlockedByBuild } from '@/services/telemetryService';
-import { runAutoUpdateCheck } from '@/services/autoUpdateCheck';
-import type { ProjectInterface } from '@/types/interface';
+import { initTelemetry } from '@/services/telemetryService';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useShallow } from 'zustand/react/shallow';
@@ -96,7 +76,6 @@ import {
   setWindowPosition,
   getWindowSize,
   getWindowPosition,
-  focusWindow,
   showWindow,
   MIN_LEFT_PANEL_WIDTH,
 } from '@/utils/windowUtils';
@@ -109,26 +88,6 @@ import { ScrollText } from 'lucide-react';
 import { defaultConfig, defaultWindowSize, isValidMxuConfig } from '@/types/config';
 
 const log = loggers.app;
-
-/**
- * 分发自动执行任务（autostart / autoRunOnLaunch），启动成功时记录本次进程已执行过，
- * 以便更新重启后跳过重复分发
- */
-function dispatchAutoStartTasks(onSettled?: (started: boolean) => void) {
-  document.dispatchEvent(
-    new CustomEvent('mxu-start-tasks', {
-      detail: {
-        source: 'autostart',
-        onSettled: (started: boolean) => {
-          if (started) {
-            useAppStore.getState().setAutoTasksRanInSession(true);
-          }
-          onSettled?.(started);
-        },
-      },
-    }),
-  );
-}
 
 type LoadingState = 'loading' | 'success' | 'error';
 
@@ -148,11 +107,6 @@ const LazyAutoWelcomeDialog = lazy(async () => {
 const LazyDashboardView = lazy(async () => {
   const module = await import('@/components/DashboardView');
   return { default: module.DashboardView };
-});
-
-const LazyInstallConfirmModal = lazy(async () => {
-  const module = await import('@/components/InstallConfirmModal');
-  return { default: module.InstallConfirmModal };
 });
 
 const LazyVCRedistModal = lazy(async () => {
@@ -225,17 +179,7 @@ function AppContent() {
     setDashboardView,
     setWindowSize: setWindowSizeStore,
     setWindowPosition: setWindowPositionStore,
-    setUpdateInfo,
     restoreBackendStates,
-    setDownloadStatus,
-    setDownloadProgress,
-    setDownloadSavePath,
-    setJustUpdatedInfo,
-    setShowInstallConfirmModal,
-    showInstallConfirmModal,
-    updateInfo,
-    downloadStatus,
-    setShowUpdateDialog,
     showAddTaskPanel,
     setShowAddTaskPanel,
     rightPanelWidth,
@@ -245,8 +189,6 @@ function AppContent() {
     onboardingCompleted,
     backgroundImage,
     backgroundOpacity,
-    scheduledUpdateCheckEnabled,
-    scheduledUpdateCheckTime,
   } = useAppStore(
     useShallow((state) => ({
       setProjectInterface: state.setProjectInterface,
@@ -269,17 +211,7 @@ function AppContent() {
       setDashboardView: state.setDashboardView,
       setWindowSize: state.setWindowSize,
       setWindowPosition: state.setWindowPosition,
-      setUpdateInfo: state.setUpdateInfo,
       restoreBackendStates: state.restoreBackendStates,
-      setDownloadStatus: state.setDownloadStatus,
-      setDownloadProgress: state.setDownloadProgress,
-      setDownloadSavePath: state.setDownloadSavePath,
-      setJustUpdatedInfo: state.setJustUpdatedInfo,
-      setShowInstallConfirmModal: state.setShowInstallConfirmModal,
-      showInstallConfirmModal: state.showInstallConfirmModal,
-      updateInfo: state.updateInfo,
-      downloadStatus: state.downloadStatus,
-      setShowUpdateDialog: state.setShowUpdateDialog,
       showAddTaskPanel: state.showAddTaskPanel,
       setShowAddTaskPanel: state.setShowAddTaskPanel,
       rightPanelWidth: state.rightPanelWidth,
@@ -289,8 +221,6 @@ function AppContent() {
       onboardingCompleted: state.onboardingCompleted,
       backgroundImage: state.backgroundImage,
       backgroundOpacity: state.backgroundOpacity,
-      scheduledUpdateCheckEnabled: state.scheduledUpdateCheckEnabled,
-      scheduledUpdateCheckTime: state.scheduledUpdateCheckTime,
     })),
   );
 
@@ -447,198 +377,6 @@ function AppContent() {
   }, []);
 
   const initialized = useRef(false);
-  const downloadStartedRef = useRef(false);
-  const pendingAutoTasksRef = useRef(false);
-  // 自动任务已分发但尚未完成启动时，也要阻止下载完成触发自动安装。
-  // 否则小体积更新可能在 500ms 的任务分发延迟或连接准备期间先完成下载。
-  const autoTaskLaunchPendingRef = useRef(false);
-  // 尝试自动安装更新（无任务运行中时触发）
-  const tryAutoInstallUpdate = useCallback(() => {
-    const state = useAppStore.getState();
-    if (state.downloadStatus !== 'completed') return;
-    if (state.installStatus !== 'idle') return;
-    if (state.autoInstallPending) return;
-    if (autoTaskLaunchPendingRef.current) return;
-    if (state.instances.some((i) => i.isRunning)) return;
-    // 本次运行中安装失败过则不再自动重试，避免反复失败；手动安装和下次启动不受影响
-    if (hasInstallFailedInSession()) {
-      log.info('自动安装更新：本次运行中已安装失败过，跳过自动安装');
-      return;
-    }
-
-    log.info('自动安装更新：条件满足，弹出安装');
-    state.setAutoInstallPending(true);
-    state.setShowInstallConfirmModal(true);
-  }, []);
-
-  // 监听任务结束 或 下载完成 后自动安装更新
-  useEffect(() => {
-    return useAppStore.subscribe((state, prev) => {
-      const wasRunning = prev.instances.some((i) => i.isRunning);
-      const nowRunning = state.instances.some((i) => i.isRunning);
-      const downloadJustCompleted =
-        prev.downloadStatus !== 'completed' && state.downloadStatus === 'completed';
-      if ((wasRunning && !nowRunning) || downloadJustCompleted) {
-        tryAutoInstallUpdate();
-      }
-    });
-  }, [tryAutoInstallUpdate]);
-
-  // 自动下载函数
-  const startAutoDownload = useCallback(
-    async (updateResult: NonNullable<Awaited<ReturnType<typeof checkAndPrepareDownload>>>) => {
-      if (!updateResult.downloadUrl || downloadStartedRef.current) return;
-
-      downloadStartedRef.current = true;
-      setDownloadStatus('downloading');
-      setDownloadProgress({
-        downloadedSize: 0,
-        totalSize: updateResult.fileSize || 0,
-        speed: 0,
-        progress: 0,
-      });
-
-      try {
-        const savePath = await getUpdateSavePath(updateResult.filename);
-        setDownloadSavePath(savePath);
-
-        const appState = useAppStore.getState();
-        const proxyForDownload = proxySettingsForUpdateDownload(
-          updateResult.downloadSource,
-          appState.proxySettings,
-          appState.mirrorChyanSettings.cdk,
-        );
-
-        const result = await downloadUpdate({
-          url: updateResult.downloadUrl,
-          savePath,
-          totalSize: updateResult.fileSize,
-          proxySettings: proxyForDownload,
-          onProgress: (progress: DownloadProgress) => {
-            setDownloadProgress(progress);
-          },
-        });
-
-        if (result.success) {
-          // 使用实际保存路径（可能与请求路径不同，如果从 302 重定向检测到正确文件名）
-          setDownloadSavePath(result.actualSavePath);
-          setDownloadStatus('completed');
-          log.info('更新下载完成');
-
-          // 保存待安装更新信息，以便下次启动时自动安装
-          savePendingUpdateInfo({
-            versionName: updateResult.versionName,
-            releaseNote: updateResult.releaseNote,
-            channel: updateResult.channel,
-            downloadSavePath: result.actualSavePath,
-            fileSize: updateResult.fileSize,
-            updateType: updateResult.updateType,
-            downloadSource: updateResult.downloadSource,
-            timestamp: Date.now(),
-          });
-
-          // 尝试自动安装更新
-          tryAutoInstallUpdate();
-        } else {
-          setDownloadStatus('failed');
-          // 下载失败时重置标志，允许后续重新下载（如填入 CDK 后切换下载源）
-          downloadStartedRef.current = false;
-          log.warn('更新下载失败');
-        }
-      } catch (error) {
-        log.error('更新下载出错:', error);
-        setDownloadStatus('failed');
-        // 下载出错时也重置标志
-        downloadStartedRef.current = false;
-      }
-    },
-    [setDownloadStatus, setDownloadProgress, setDownloadSavePath, tryAutoInstallUpdate],
-  );
-
-  // 启动检查和定时检查共用更新结果处理
-  const handleAutoUpdateCheckResult = useCallback(
-    (updateResult: UpdateInfo) => {
-      setUpdateInfo(updateResult);
-      if (updateResult.hasUpdate) {
-        log.info(`发现新版本: ${updateResult.versionName}`);
-        useAppStore.getState().setShowUpdateDialog(true);
-        if (updateResult.downloadUrl) {
-          startAutoDownload(updateResult);
-        }
-      } else if (updateResult.errorCode) {
-        log.warn(`更新检查返回错误: code=${updateResult.errorCode}`);
-        useAppStore.getState().setShowUpdateDialog(true);
-      }
-    },
-    [setUpdateInfo, startAutoDownload],
-  );
-
-  const checkForAutoUpdate = useCallback(
-    async (project: ProjectInterface, isCancelled?: () => boolean) => {
-      try {
-        await runAutoUpdateCheck(project, {
-          getState: useAppStore.getState,
-          checkAndPrepareDownload,
-          onResult: handleAutoUpdateCheckResult,
-          isCancelled,
-        });
-      } catch (err) {
-        log.warn('自动检查更新失败:', err);
-      }
-    },
-    [handleAutoUpdateCheckResult],
-  );
-
-  // 仅桌面端负责定时更新，避免多个 WebUI 页面重复触发
-  useEffect(() => {
-    if (
-      !scheduledUpdateCheckEnabled ||
-      loadingState !== 'success' ||
-      !isTauri() ||
-      import.meta.env.DEV
-    ) {
-      return;
-    }
-    if (
-      !projectInterface?.mirrorchyan_rid ||
-      !projectInterface.version ||
-      isDebugVersion(projectInterface.version)
-    ) {
-      return;
-    }
-
-    let cancelled = false;
-
-    const [hour, minute] = scheduledUpdateCheckTime.split(':').map(Number);
-    let timer: ReturnType<typeof setTimeout>;
-    const scheduleNextCheck = () => {
-      const now = new Date();
-      const nextCheck = new Date(now);
-      nextCheck.setHours(hour, minute, 0, 0);
-      if (nextCheck.getTime() <= now.getTime()) {
-        nextCheck.setDate(nextCheck.getDate() + 1);
-      }
-
-      timer = setTimeout(() => {
-        log.info('定时检查更新');
-        void checkForAutoUpdate(projectInterface, () => cancelled);
-        scheduleNextCheck();
-      }, nextCheck.getTime() - now.getTime());
-    };
-
-    scheduleNextCheck();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    loadingState,
-    projectInterface,
-    scheduledUpdateCheckEnabled,
-    scheduledUpdateCheckTime,
-    checkForAutoUpdate,
-  ]);
-
   // 设置窗口标题（根据 ProjectInterface V2 协议）
   useEffect(() => {
     if (!projectInterface) return;
@@ -729,7 +467,7 @@ function AppContent() {
       clearIconDataUrlCache();
       setBasePath(result.basePath);
       setDataPath(result.dataPath);
-      // 缓存后端真实 OS/架构，供控制器过滤、更新资产匹配、useCmd 开关等消费
+      // 缓存后端真实 OS/架构，供控制器过滤、useCmd 开关等消费
       if (result.backendOS) setBackendOS(result.backendOS, result.backendArch ?? '');
 
       // 设置翻译
@@ -781,10 +519,10 @@ function AppContent() {
       // 外观与全局设置也适用于尚无实例的配置；下方仍会按既有流程创建初始实例。
       importConfig(config);
 
-      // 初始化匿名遥测（仅当 interface 声明了 telemetry.sentry.dsn 且非调试 / 开发版本）
+      // 初始化匿名遥测（仅当 interface 声明了 telemetry.sentry.dsn 且非开发构建）
       // 即便用户当前关闭，也传入配置以便后端缓存，用户在设置中开启时无需重启
       const sentryCfg = result.interface.telemetry?.sentry;
-      if (sentryCfg?.dsn && !isTelemetryBlockedByBuild(result.interface)) {
+      if (sentryCfg?.dsn && !import.meta.env.DEV) {
         const mxuVersion = typeof __MXU_VERSION__ !== 'undefined' ? __MXU_VERSION__ : '0.0.0';
         const appName = result.interface.name;
         const appVersion = result.interface.version ?? '0.0.0';
@@ -1000,10 +738,7 @@ function AppContent() {
 
       // 检查是否为开机自启动，若配置了自动执行的实例则激活并启动任务
       // 或者手动启动时，如果勾选了"手动启动时也自动执行"，也自动执行
-      // 任务分发延迟到更新检查之后；仅检测到已下载待安装包时阻塞任务执行。
-      // 新版本下载在后台进行，不影响本次任务启动。
       let autoStartTasksPending = false;
-      let isAutoRunOnLaunchMode = false;
       if (isTauri()) {
         try {
           const isAutoStart = await invoke<boolean>('is_autostart');
@@ -1040,9 +775,6 @@ function AppContent() {
             if (targetInstance) {
               const source = isAutoStart ? '开机自启动' : '手动启动';
               log.info(`${source}：激活配置并启动任务:`, targetInstance.name);
-              if (!isAutoStart) {
-                isAutoRunOnLaunchMode = true;
-              }
               useAppStore.getState().setActiveInstance(targetInstanceId);
 
               // 检查 -q/--quit-after-run 参数：任务完成后关闭自身
@@ -1071,130 +803,13 @@ function AppContent() {
         }
       }
 
-      const dispatchPendingAutoStartTasks = () => {
-        if (!autoStartTasksPending) return;
-        autoStartTasksPending = false;
-        autoTaskLaunchPendingRef.current = true;
+      if (autoStartTasksPending) {
         setTimeout(() => {
-          dispatchAutoStartTasks(() => {
-            autoTaskLaunchPendingRef.current = false;
-            // 启动失败时任务不会产生 running -> idle 状态变化，需要在这里补一次安装检查；
-            // 启动成功时仍处于运行态，本次检查会直接返回，并在任务结束后再次触发。
-            tryAutoInstallUpdate();
-          });
-        }, 500);
-      };
-
-      // 检查是否刚更新完成（重启后）
-      const isAutoStartModeNow = useAppStore.getState().isAutoStartMode;
-      const updateCompleteInfo = consumeUpdateCompleteInfo();
-      if (updateCompleteInfo?.autoTasksAlreadyRan && autoStartTasksPending) {
-        // 更新前本次进程已执行过自动任务（任务结束后才自动安装并重启），
-        // 重启沿用原命令行参数会再次进入自动执行，这里跳过以避免重复执行
-        log.info('更新重启：更新前已执行过自动任务，跳过本次自动执行');
-        autoStartTasksPending = false;
-      }
-      if (updateCompleteInfo) {
-        const currentVersionNow = result.interface.version || '';
-
-        const showUpdateCompletedUI = () => {
-          focusWindow();
-          setJustUpdatedInfo({
-            previousVersion: updateCompleteInfo.previousVersion,
-            newVersion: updateCompleteInfo.newVersion,
-            releaseNote: updateCompleteInfo.releaseNote,
-            channel: updateCompleteInfo.channel,
-          });
-          setShowInstallConfirmModal(true);
-        };
-
-        // 如果需要验证版本（exe/dmg 安装场景）
-        if (updateCompleteInfo.requireVersionCheck) {
-          log.info(
-            `检测到待验证版本更新: 目标=${updateCompleteInfo.newVersion}, 当前=${currentVersionNow}`,
+          document.dispatchEvent(
+            new CustomEvent('mxu-start-tasks', { detail: { source: 'autostart' } }),
           );
-
-          // 比较版本：如果当前版本已经是目标版本，视为安装完成
-          const normalizeVersion = (v: string) => v.replace(/^v/i, '').toLowerCase();
-          if (
-            normalizeVersion(currentVersionNow) === normalizeVersion(updateCompleteInfo.newVersion)
-          ) {
-            log.info('版本已更新到目标版本');
-            if (isAutoStartModeNow) {
-              // 无人值守：跳过弹窗，继续检查是否有更新版本
-              log.info('自启动模式，跳过更新完成弹窗');
-            } else {
-              showUpdateCompletedUI();
-              if (isAutoRunOnLaunchMode) {
-                dispatchPendingAutoStartTasks();
-              }
-              return;
-            }
-          } else {
-            log.info('版本未更新，继续正常流程');
-          }
-        } else {
-          // 直接显示更新完成弹窗（zip 等自动安装场景）
-          log.info('检测到刚更新完成:', updateCompleteInfo.newVersion);
-          clearPendingUpdateInfo();
-          if (isAutoStartModeNow) {
-            log.info('自启动模式，跳过更新完成弹窗');
-          } else {
-            showUpdateCompletedUI();
-            if (isAutoRunOnLaunchMode) {
-              dispatchPendingAutoStartTasks();
-            }
-            return;
-          }
-        }
+        }, 500);
       }
-
-      // 检查是否有待安装的更新（上次下载完成但未安装）
-      // 调试版本跳过待安装更新检测
-      if (!isDebugVersion(result.interface.version)) {
-        const pendingUpdate = await getPendingUpdateInfo(result.interface.version);
-        if (pendingUpdate) {
-          log.info('检测到待安装更新:', pendingUpdate.versionName);
-          // 恢复更新状态
-          setUpdateInfo({
-            hasUpdate: true,
-            versionName: pendingUpdate.versionName,
-            releaseNote: pendingUpdate.releaseNote,
-            channel: pendingUpdate.channel,
-            fileSize: pendingUpdate.fileSize,
-            updateType: pendingUpdate.updateType,
-            downloadSource: pendingUpdate.downloadSource,
-          });
-          setDownloadSavePath(pendingUpdate.downloadSavePath);
-          // 先设置 installStatus，再设置 downloadStatus，
-          // 避免 subscribe 在 installStatus 还是 idle 时触发 tryAutoInstallUpdate 造成双发
-          useAppStore.getState().setInstallStatus('installing');
-          setDownloadStatus('completed');
-          setShowInstallConfirmModal(true);
-          // 安装后会重启，重启后任务在新版本上执行
-          // autoRunOnLaunch：弹窗关闭后如果用户取消安装，也需要分发任务
-          if (autoStartTasksPending) {
-            autoStartTasksPending = false;
-            pendingAutoTasksRef.current = true;
-          }
-          return;
-        }
-      }
-
-      // 自动检查更新并下载（调试版本跳过，MXU 开发模式跳过）
-      if (result.interface.mirrorchyan_rid && result.interface.version) {
-        if (import.meta.env.DEV) {
-          log.info('MXU 开发模式，跳过自动更新检查');
-        } else if (isDebugVersion(result.interface.version)) {
-          log.info(`非正式版本 (${result.interface.version})，跳过自动更新检查`);
-        } else {
-          await checkForAutoUpdate(result.interface);
-        }
-      }
-
-      // 更新检查完毕，分发挂起的自动任务。
-      // 自动下载在后台进行，不阻塞本次任务；仅上面的待安装包分支会保留挂起状态。
-      dispatchPendingAutoStartTasks();
     } catch (err) {
       log.error('加载 interface.json 失败:', err);
       setErrorMessage(err instanceof Error ? err.message : '加载失败');
@@ -1577,56 +1192,6 @@ function AppContent() {
       mediaQuery.removeEventListener('change', handleSystemThemeChange);
     };
   }, [theme]);
-
-  // 回到主界面时，根据状态弹出相应的弹窗
-  useEffect(() => {
-    if (currentPage === 'main') {
-      // 下载完成：弹出安装模态框
-      if (downloadStatus === 'completed') {
-        setShowInstallConfirmModal(true);
-      }
-      // 有更新、有错误或正在下载：弹出更新气泡
-      else if (updateInfo?.hasUpdate || updateInfo?.errorCode || downloadStatus === 'downloading') {
-        setShowUpdateDialog(true);
-      }
-    }
-  }, [
-    currentPage,
-    updateInfo?.hasUpdate,
-    updateInfo?.errorCode,
-    downloadStatus,
-    setShowUpdateDialog,
-    setShowInstallConfirmModal,
-  ]);
-
-  // 下载完成时，强制弹出安装模态框
-  useEffect(() => {
-    if (downloadStatus === 'completed') {
-      setShowInstallConfirmModal(true);
-    }
-  }, [downloadStatus, setShowInstallConfirmModal]);
-
-  // 下载失败或取消时，如果有挂起的自动任务，立即分发
-  useEffect(() => {
-    if (pendingAutoTasksRef.current && (downloadStatus === 'failed' || downloadStatus === 'idle')) {
-      pendingAutoTasksRef.current = false;
-      log.info('下载失败或取消，分发挂起的自动任务');
-      setTimeout(() => {
-        dispatchAutoStartTasks();
-      }, 500);
-    }
-  }, [downloadStatus]);
-
-  // 弹窗关闭后，如果有挂起的自动任务（autoRunOnLaunch 场景），立即分发
-  useEffect(() => {
-    if (pendingAutoTasksRef.current && !showInstallConfirmModal) {
-      pendingAutoTasksRef.current = false;
-      log.info('弹窗关闭，分发挂起的自动任务');
-      setTimeout(() => {
-        dispatchAutoStartTasks();
-      }, 500);
-    }
-  }, [showInstallConfirmModal]);
 
   // 监听窗口大小和位置变化
   useEffect(() => {
@@ -2019,11 +1584,6 @@ function AppContent() {
           <TitleBar />
           <WebUIBetaBanner />
           {/* 安装确认模态框 - 在设置页面也需要能弹出 */}
-          {showInstallConfirmModal && (
-            <Suspense fallback={null}>
-              <LazyInstallConfirmModal />
-            </Suspense>
-          )}
           <div
             key="settings-page"
             className={`flex-1 min-h-0 flex flex-col ${isSettingsExiting ? 'page-slide-right-exit' : 'page-slide-right-enter'}`}
@@ -2125,11 +1685,6 @@ function AppContent() {
         )}
 
         {/* 安装确认模态框 */}
-        {showInstallConfirmModal && (
-          <Suspense fallback={null}>
-            <LazyInstallConfirmModal />
-          </Suspense>
-        )}
 
         {/* VC++ 运行库缺失提示模态框 */}
         {showVCRedistModal && (

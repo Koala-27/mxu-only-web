@@ -1,7 +1,7 @@
 import i18n, { getInterfaceLangKey, setLanguage as setI18nLanguage } from '@/i18n';
 import { saveConfig } from '@/services/configService';
 import { maaService } from '@/services/maaService';
-import { isTelemetryBlockedByBuild, setTelemetryEnabled } from '@/services/telemetryService';
+import { setTelemetryEnabled } from '@/services/telemetryService';
 import {
   type AccentColor,
   applyTheme,
@@ -22,11 +22,9 @@ import {
   DEFAULT_MAX_LOGS_PER_INSTANCE,
   defaultAddTaskPanelHeight,
   defaultMirrorChyanSettings,
-  defaultScheduledUpdateCheckTime,
   defaultScreenshotFrameRate,
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
-  normalizeScheduledUpdateCheckTime,
 } from '@/types/config';
 import type {
   ActionConfig,
@@ -84,14 +82,7 @@ import { persistRuntimeLogs } from '@/utils/runtimeLogPersistence';
 import { cacheTaskEnabledForController } from '@/utils/taskControllerCache';
 import { isPresetCompatible } from '@/utils/presetCompatibility';
 import { setLogSecretProvider, redactLogText } from '@/utils/logSecrets';
-// 从独立模块导入类型和辅助函数
 import type { AppState, LogEntry, TaskRunStatus } from './types';
-
-/** 低于该速度（字节/秒）视为慢速下载 */
-const SLOW_DOWNLOAD_SPEED_BPS = 1024 * 1024;
-
-/** 慢速需要持续这么久才认定为「确实慢」，避免下载刚开始时误报 */
-export const SLOW_DOWNLOAD_DURATION_MS = 5000;
 
 /**
  * 规范化定时策略：仅保留 times（分钟精度）字段，丢弃旧版整点 hours 字段。
@@ -212,10 +203,6 @@ function forwardLogToStdout(message: string) {
 
 // 重新导出类型供外部使用
 export type {
-  DownloadProgress,
-  DownloadStatus,
-  InstallStatus,
-  JustUpdatedInfo,
   Language,
   LogEntry,
   LogType,
@@ -223,7 +210,6 @@ export type {
   ScheduleExecutionInfo,
   TaskRunStatus,
   Theme,
-  UpdateInfo,
 } from './types';
 
 // 最近关闭列表最大条目数
@@ -297,8 +283,8 @@ export const useAppStore = create<AppState>()(
       set({ autoClearLogsOnLaunch: enabled });
     },
     setHelpImproveSoftware: (enabled) => {
-      // 调试 / 开发版本强制关闭，忽略开启请求
-      const blocked = isTelemetryBlockedByBuild(get().projectInterface);
+      // 开发构建强制关闭，忽略开启请求
+      const blocked = import.meta.env.DEV;
       const next = blocked ? false : enabled;
       set({ helpImproveSoftware: next });
       void setTelemetryEnabled(next);
@@ -377,8 +363,6 @@ export const useAppStore = create<AppState>()(
     currentPage: 'main',
     setCurrentPage: (page) => set({ currentPage: page }),
 
-    settingsTargetSection: null,
-    setSettingsTargetSection: (section) => set({ settingsTargetSection: section }),
 
     // 调试选项（不落盘，每次启动默认关闭）
     saveDraw: false,
@@ -1554,14 +1538,8 @@ export const useAppStore = create<AppState>()(
         confirmBeforeDelete: config.settings.confirmBeforeDelete ?? false,
         maxLogsPerInstance: config.settings.maxLogsPerInstance ?? DEFAULT_MAX_LOGS_PER_INSTANCE,
         autoClearLogsOnLaunch: config.settings.autoClearLogsOnLaunch ?? false,
-        scheduledUpdateCheckEnabled: config.settings.scheduledUpdateCheckEnabled === true,
-        scheduledUpdateCheckTime: normalizeScheduledUpdateCheckTime(
-          config.settings.scheduledUpdateCheckTime,
-        ),
-        // 默认开启；调试 / 开发版本强制关闭
-        helpImproveSoftware: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveSoftware ?? true),
+        // 默认开启；开发构建强制关闭
+        helpImproveSoftware: !import.meta.env.DEV && (config.settings.helpImproveSoftware ?? true),
         customAccents: effectiveCustomAccents,
         selectedController,
         selectedResource,
@@ -1579,7 +1557,6 @@ export const useAppStore = create<AppState>()(
           }
           return saved;
         })(),
-        proxySettings: config.settings.proxy,
         showOptionPreview:
           localLayout?.showOptionPreview ?? config.settings.showOptionPreview ?? true,
         sidePanelExpanded:
@@ -2068,27 +2045,7 @@ export const useAppStore = create<AppState>()(
       if (!isTauri()) patchWebUILayout({ windowPosition: position });
     },
 
-    // MirrorChyan 更新设置
     mirrorChyanSettings: defaultMirrorChyanSettings,
-    setMirrorChyanCdk: (cdk) =>
-      set((state) => ({
-        mirrorChyanSettings: { ...state.mirrorChyanSettings, cdk },
-      })),
-    setMirrorChyanChannel: (channel) =>
-      set((state) => ({
-        mirrorChyanSettings: { ...state.mirrorChyanSettings, channel },
-      })),
-
-    // 定时检查更新
-    scheduledUpdateCheckEnabled: false,
-    scheduledUpdateCheckTime: defaultScheduledUpdateCheckTime,
-    setScheduledUpdateCheckEnabled: (enabled) => set({ scheduledUpdateCheckEnabled: enabled }),
-    setScheduledUpdateCheckTime: (time) =>
-      set({ scheduledUpdateCheckTime: normalizeScheduledUpdateCheckTime(time) }),
-
-    // 代理设置
-    proxySettings: undefined,
-    setProxySettings: (settings) => set({ proxySettings: settings }),
 
     // 任务选项预览显示设置
     showOptionPreview: true,
@@ -2137,10 +2094,6 @@ export const useAppStore = create<AppState>()(
     isAutoStartMode: false,
     setIsAutoStartMode: (mode) => set({ isAutoStartMode: mode }),
 
-    // 本次进程内自动执行的任务是否已成功启动过
-    autoTasksRanInSession: false,
-    setAutoTasksRanInSession: (ran) => set({ autoTasksRanInSession: ran }),
-
     // 启动后自动执行的实例 ID
     autoStartInstanceId: undefined,
     setAutoStartInstanceId: (id) =>
@@ -2181,63 +2134,6 @@ export const useAppStore = create<AppState>()(
 
     // 前置动作连接延迟（默认 5 秒）
     preActionConnectDelaySec: 5,
-
-    // 更新检查状态
-    updateInfo: null,
-    updateCheckLoading: false,
-    showUpdateDialog: false,
-    setUpdateInfo: (info) => set({ updateInfo: info }),
-    setUpdateCheckLoading: (loading) => set({ updateCheckLoading: loading }),
-    setShowUpdateDialog: (show) => set({ showUpdateDialog: show }),
-
-    // 下载状态
-    downloadStatus: 'idle',
-    downloadProgress: null,
-    downloadSavePath: null,
-    slowDownloadSince: null,
-    // 每次状态变化都重置慢速计时：'downloading' 表示新一轮下载开始，其余状态表示下载已结束
-    setDownloadStatus: (status) => set({ downloadStatus: status, slowDownloadSince: null }),
-    // 要求 downloadedSize > 0 才起算：下载开始前先写入的那条 speed 为 0 的占位进度，
-    // 以及 Rust 建连/重定向期间（进度事件还没开始推送）都不应计入慢速时长
-    setDownloadProgress: (progress) =>
-      set((state) => ({
-        downloadProgress: progress,
-        slowDownloadSince:
-          progress && progress.downloadedSize > 0 && progress.speed < SLOW_DOWNLOAD_SPEED_BPS
-            ? (state.slowDownloadSince ?? Date.now())
-            : null,
-      })),
-    setDownloadSavePath: (path) => set({ downloadSavePath: path }),
-    resetDownloadState: () =>
-      set({
-        downloadStatus: 'idle',
-        downloadProgress: null,
-        downloadSavePath: null,
-        slowDownloadSince: null,
-      }),
-
-    // 安装状态
-    showInstallConfirmModal: false,
-    installStatus: 'idle',
-    installError: null,
-    justUpdatedInfo: null,
-    setShowInstallConfirmModal: (show) =>
-      set({
-        showInstallConfirmModal: show,
-        // 打开模态框时自动关闭更新气泡
-        ...(show && { showUpdateDialog: false }),
-      }),
-    setInstallStatus: (status) => set({ installStatus: status }),
-    setInstallError: (error) => set({ installError: error }),
-    setJustUpdatedInfo: (info) => set({ justUpdatedInfo: info }),
-    autoInstallPending: false,
-    setAutoInstallPending: (pending) => set({ autoInstallPending: pending }),
-    resetInstallState: () =>
-      set({
-        installStatus: 'idle',
-        installError: null,
-        autoInstallPending: false,
-      }),
 
     // 最近关闭的实例
     recentlyClosed: [],
@@ -2583,8 +2479,6 @@ function generateConfig(): MxuConfig {
           confirmBeforeDelete: state.confirmBeforeDelete,
           maxLogsPerInstance: state.maxLogsPerInstance,
           autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
-          scheduledUpdateCheckEnabled: state.scheduledUpdateCheckEnabled,
-          scheduledUpdateCheckTime: state.scheduledUpdateCheckTime,
           helpImproveSoftware: state.helpImproveSoftware,
           windowSize: bl?.windowSize ?? state.windowSize,
           windowPosition: bl?.windowPosition ?? state.windowPosition,
@@ -2601,7 +2495,6 @@ function generateConfig(): MxuConfig {
             cdk: '',
             cdkEncrypted: encryptCdk(state.mirrorChyanSettings.cdk, state.projectInterface?.name),
           },
-          proxy: state.proxySettings,
           welcomeShownHash: state.welcomeShownHash,
           devMode: state.devMode,
           tcpCompatMode: state.tcpCompatMode,
@@ -2683,9 +2576,6 @@ useAppStore.subscribe(
     autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
     helpImproveSoftware: state.helpImproveSoftware,
     mirrorChyanSettings: state.mirrorChyanSettings,
-    scheduledUpdateCheckEnabled: state.scheduledUpdateCheckEnabled,
-    scheduledUpdateCheckTime: state.scheduledUpdateCheckTime,
-    proxySettings: state.proxySettings,
     welcomeShownHash: state.welcomeShownHash,
     devMode: state.devMode,
     tcpCompatMode: state.tcpCompatMode,

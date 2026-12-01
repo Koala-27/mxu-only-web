@@ -6,30 +6,14 @@
 // - 埋点主体在 Rust（sentry Rust SDK），前端仅做接线，网络发送不阻塞主流程。
 // - WebUI（非 Tauri）远程模式不初始化，仅本机 Tauri 进程上报。
 
-import { isDebugVersion } from '@/services/updateService';
 import { createDefaultOptionValue, sanitizeOptionValue } from '@/stores/helpers';
-import type {
-  InputItem,
-  OptionDefinition,
-  OptionValue,
-  ProjectInterface,
-  SelectedTask,
-} from '@/types/interface';
+import type { InputItem, OptionDefinition, OptionValue, SelectedTask } from '@/types/interface';
 import { loggers } from '@/utils/logger';
 import { findSwitchCase } from '@/utils/optionHelpers';
 import { isPasswordInput } from '@/utils/passwordOptionValues';
 import { isTauri } from '@/utils/paths';
 
 const log = loggers.telemetry;
-
-/**
- * 构建 / 调试版本是否禁用遥测（用户开关也不可开启）。
- * - MXU 开发模式（vite dev）
- * - 资源项目为非正式版本（DEBUG_VERSION / <1.0.0 / 非 beta|rc 预发布）
- */
-export function isTelemetryBlockedByBuild(pi?: ProjectInterface | null): boolean {
-  return import.meta.env.DEV || isDebugVersion(pi?.version);
-}
 
 /** 单个任务上报的选项条目上限，避免异常配置撑大事件。 */
 const MAX_OPTION_ENTRIES = 100;

@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 
 import { useAppStore } from '@/stores/appStore';
-import { isTelemetryBlockedByBuild } from '@/services/telemetryService';
 import { defaultAddTaskPanelHeight, defaultWindowSize } from '@/types/config';
 import { isTauri } from '@/utils/paths';
 import { SwitchButton } from '@/components/FormControls';
@@ -49,11 +48,10 @@ export function GeneralSection() {
     setAutoClearLogsOnLaunch,
     helpImproveSoftware,
     setHelpImproveSoftware,
-    projectInterface,
   } = useAppStore();
 
-  // 调试 / 开发版本禁用遥测开关（不可开启）
-  const telemetryBlocked = isTelemetryBlockedByBuild(projectInterface);
+  // 开发构建禁用遥测开关（不可开启）
+  const telemetryBlocked = import.meta.env.DEV;
 
   // 开机自启动状态（直接从 Tauri 插件查询，不走 store）
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);

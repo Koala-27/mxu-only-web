@@ -180,16 +180,13 @@ pub fn run() {
                 }
             }
 
-            // 启动时异步清理 cache/old 目录（更新残留的旧文件），不阻塞应用启动
-            // 路径与更新时移入旧文件的位置一致（macOS 上数据目录与程序目录不同）
-            if let Ok(old_dir) = commands::update::get_old_dir() {
+            // 启动时异步清理 cache/old 目录（下载替换时归档的旧文件），不阻塞应用启动
+            // 路径与下载时移入旧文件的位置一致（macOS 上数据目录与程序目录不同）
+            if let Ok(old_dir) = commands::download_cache::get_old_dir() {
                 if old_dir.exists() {
                     std::thread::spawn(move || {
-                        // 与全量更新互斥：更新期间 cache/old 中是回滚备份
-                        let _guard = commands::update::OLD_DIR_LOCK
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        let (deleted, failed) = commands::cleanup_dir_contents(&old_dir);
+                        let (deleted, failed) =
+                            commands::download_cache::cleanup_dir_contents(&old_dir);
                         if deleted > 0 || failed > 0 {
                             if failed == 0 {
                                 log::info!("Cleaned up cache/old: {} items deleted", deleted);
@@ -310,21 +307,8 @@ pub fn run() {
             commands::state::push_log,
             commands::state::get_all_logs,
             commands::state::clear_instance_logs,
-            // 更新安装命令
-            commands::update::extract_zip,
-            commands::update::validate_update_target,
-            commands::update::check_changes_json,
-            commands::update::apply_incremental_update,
-            commands::update::apply_full_update,
-            commands::update::cleanup_extract_dir,
-            commands::update::fallback_update,
-            commands::update::move_file_to_old,
-            commands::update::cleanup_update_artifacts,
-            commands::update::current_exe_exists,
             // 下载命令
-            commands::download::get_github_release_by_version,
             commands::download::download_file,
-            commands::download::cancel_download,
             // 系统相关命令
             commands::system::is_elevated,
             commands::system::is_workstation_locked,

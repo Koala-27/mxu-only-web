@@ -299,7 +299,7 @@ pub fn init_at_startup(app_config: &AppConfigState) {
         return;
     };
 
-    if is_blocked_by_build(&config.app_version) {
+    if is_blocked_by_build() {
         log::info!("[telemetry] 调试 / 开发版本，跳过初始化（MXU_TELEMETRY_FORCE=1 可放行）");
         return;
     }
@@ -385,67 +385,12 @@ fn build_startup_config(app_config: &AppConfigState) -> Option<TelemetryInitConf
     })
 }
 
-/// 构建期闸门：调试 / 开发版本一律不上报，`MXU_TELEMETRY_FORCE=1` 用于本地联调放行。
-fn is_blocked_by_build(app_version: &str) -> bool {
+/// 构建期闸门：MXU 调试构建默认不上报，`MXU_TELEMETRY_FORCE=1` 用于本地联调放行。
+fn is_blocked_by_build() -> bool {
     if std::env::var("MXU_TELEMETRY_FORCE").is_ok_and(|v| v == "1") {
         return false;
     }
-    cfg!(debug_assertions) || is_debug_version(app_version)
-}
-
-/// 资源项目版本是否为非正式版本，与前端 `isDebugVersion` 保持一致。
-fn is_debug_version(version: &str) -> bool {
-    if version.is_empty() {
-        return false;
-    }
-    if version == "DEBUG_VERSION" {
-        return true;
-    }
-
-    let normalized = version.trim_start_matches(['v', 'V']);
-    let baseline = semver::Version::new(1, 0, 0);
-
-    if let Ok(parsed) = semver::Version::parse(normalized) {
-        if parsed < baseline {
-            return true;
-        }
-        if parsed.pre.is_empty() {
-            return false;
-        }
-        // 仅 beta / rc 属于对外预发布，其余（ci.123、alpha.1 等）按调试版处理
-        return !parsed
-            .pre
-            .as_str()
-            .split('.')
-            .any(|tag| tag == "beta" || tag == "rc");
-    }
-
-    // 非标准版本号：退化为提取前导数字比较，与前端 `semver.coerce` 的兜底对应
-    coerce_version(normalized).is_some_and(|version| version < baseline)
-}
-
-/// 从非标准版本号中提取最多三段前导数字，解析不出数字时返回 None。
-fn coerce_version(version: &str) -> Option<semver::Version> {
-    let start = version.find(|c: char| c.is_ascii_digit())?;
-    let mut rest = &version[start..];
-    let mut parts = [0u64; 3];
-
-    for part in parts.iter_mut() {
-        let digits = rest
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(rest.len());
-        *part = rest[..digits].parse().ok()?;
-        rest = &rest[digits..];
-        if !rest.starts_with('.') {
-            break;
-        }
-        rest = &rest[1..];
-        if !rest.starts_with(|c: char| c.is_ascii_digit()) {
-            break;
-        }
-    }
-
-    Some(semver::Version::new(parts[0], parts[1], parts[2]))
+    cfg!(debug_assertions)
 }
 
 /// 缓存初始化参数，供运行时开关复用。
@@ -470,7 +415,7 @@ pub fn telemetry_init(config: TelemetryInitConfig) {
 
     // 兜底：启动期初始化未成功（如 interface.json 读不到）时允许迟到初始化，
     // 闸门与启动期共用，避免调试版从这条路绕过
-    if is_blocked_by_build(&config.app_version) {
+    if is_blocked_by_build() {
         log::info!("[telemetry] 调试 / 开发版本，跳过初始化（MXU_TELEMETRY_FORCE=1 可放行）");
         return;
     }

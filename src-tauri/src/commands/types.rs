@@ -961,17 +961,6 @@ pub struct VersionCheckResult {
     pub is_compatible: bool,
 }
 
-/// changes.json 结构
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChangesJson {
-    #[serde(default)]
-    pub added: Vec<String>,
-    #[serde(default)]
-    pub deleted: Vec<String>,
-    #[serde(default)]
-    pub modified: Vec<String>,
-}
-
 /// 下载进度事件数据
 #[derive(Clone, Serialize)]
 pub struct DownloadProgressEvent {
@@ -1000,22 +989,6 @@ pub struct SystemInfo {
     pub os_version: String,
     pub arch: String,
     pub tauri_version: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct GitHubAsset {
-    pub name: String,
-    pub browser_download_url: String,
-    pub size: u64,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct GitHubRelease {
-    pub tag_name: String,
-    pub name: String,
-    pub body: Option<String>,
-    pub prerelease: bool,
-    pub assets: Vec<GitHubAsset>,
 }
 
 /// WebView2 目录信息

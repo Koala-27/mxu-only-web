@@ -468,7 +468,7 @@ impl AppConfigState {
 
         // 原子写：先写到 .tmp，再 rename 覆盖正式文件。
         // 避免进程在写入中途被杀
-        // （如自动更新触发的 Tauri relaunch）时把配置文件截断为 0 字节。
+        // （如 Web 服务设置触发的 Tauri relaunch）时把配置文件截断为 0 字节。
         // std::fs::rename 在 Windows 上走 MoveFileExW(MOVEFILE_REPLACE_EXISTING)，
         // 在 Unix 上是原子的 rename(2)，同文件系统内可保证原子替换。
         let tmp_path = config_path.with_extension("json.tmp");

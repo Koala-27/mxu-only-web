@@ -94,8 +94,8 @@ export function WebServerSection() {
 
   const handleRestart = useCallback(async () => {
     try {
-      const { restartApp } = await import('@/services/updateService.ts');
-      await restartApp();
+      const { relaunch } = await import('@tauri-apps/plugin-process');
+      await relaunch();
     } catch (err) {
       loggers.ui.error('重启失败:', err);
     }

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useCallback, useMemo } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { loggers } from '@/utils/logger';
-import { isDebugVersion } from '@/services/updateService';
 import type {
   Driver as DriverInstance,
   DriverConfig as DriverFactoryOptions,
@@ -33,7 +32,7 @@ async function loadDriverFactory(): Promise<DriverFactory> {
 
 /**
  * 检查当前是否有任何模态弹窗（z-50 级别的 fixed 遮罩）正在显示。
- * 涵盖 WelcomeDialog、InstallConfirmModal、VCRedistModal、
+ * 涵盖 WelcomeDialog、VCRedistModal、
  * BadPathModal、VersionWarningModal 等所有全局遮罩。
  */
 function hasActiveModal(): boolean {
@@ -45,17 +44,11 @@ function hasActiveModal(): boolean {
 /**
  * 新用户引导覆盖层
  * 使用 driver.js 高亮连接设置面板，引导用户完成首次配置。
- * 会等待所有模态弹窗（Welcome、安装确认等）关闭后再显示。
+ * 会等待所有模态弹窗（Welcome 等）关闭后再显示。
  */
 export function OnboardingOverlay() {
   const { t } = useTranslation();
-  const { onboardingCompleted, setOnboardingCompleted, setShowAddTaskPanel, projectInterface } =
-    useAppStore();
-
-  const isDevMode = useMemo(
-    () => import.meta.env.DEV || isDebugVersion(projectInterface?.version),
-    [projectInterface?.version],
-  );
+  const { onboardingCompleted, setOnboardingCompleted, setShowAddTaskPanel } = useAppStore();
 
   const driverRef = useRef<DriverInstance | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -129,7 +122,7 @@ export function OnboardingOverlay() {
         allowClose: false,
         popoverClass: 'mxu-onboarding-popover',
         onPopoverRender: (popover) => {
-          if (!isDevMode) return;
+          if (!import.meta.env.DEV) return;
           const footer = popover.footerButtons;
           if (!footer || footer.querySelector('.mxu-onboarding-skip')) return;
           const btn = document.createElement('button');
@@ -159,7 +152,7 @@ export function OnboardingOverlay() {
       startedRef.current = false;
       log.warn('Failed to load onboarding driver:', err);
     }
-  }, [onboardingCompleted, t, setOnboardingCompleted, setShowAddTaskPanel, isDevMode]);
+  }, [onboardingCompleted, t, setOnboardingCompleted, setShowAddTaskPanel]);
 
   // 等待所有模态弹窗关闭后再启动引导
   useEffect(() => {
