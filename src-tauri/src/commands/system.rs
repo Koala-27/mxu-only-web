@@ -558,6 +558,22 @@ pub async fn run_action(
     cwd: Option<String>,
     wait_for_exit: bool,
     use_cmd: Option<bool>,
+    launch_token: Option<u64>,
+) -> Result<i32, String> {
+    let runtime = Arc::clone(state.inner());
+    let _admission =
+        crate::schedule_runtime::admit_submission(&runtime, &instance_id, launch_token, true)?;
+    run_action_impl(state, instance_id, program, args, cwd, wait_for_exit, use_cmd).await
+}
+
+async fn run_action_impl(
+    state: State<'_, Arc<MaaState>>,
+    instance_id: String,
+    program: String,
+    args: String,
+    cwd: Option<String>,
+    wait_for_exit: bool,
+    use_cmd: Option<bool>,
 ) -> Result<i32, String> {
     let use_cmd = use_cmd.unwrap_or(false);
 
@@ -641,7 +657,10 @@ pub async fn run_pretask(
     program: String,
     args: Vec<String>,
     cwd: Option<String>,
+    launch_token: Option<u64>,
 ) -> Result<i32, String> {
+    let _admission =
+        crate::schedule_runtime::admit_submission(&state, &instance_id, launch_token, true)?;
     run_pretask_impl(app, &state, instance_id, program, args, cwd).await
 }
 

@@ -12,7 +12,7 @@ use axum::{
         State,
     },
     http::{header, HeaderMap, Method, StatusCode},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
@@ -225,6 +225,15 @@ pub async fn start_web_server(
         // 配置 & 接口
         .route("/interface", get(handle_get_interface))
         .route("/config/snapshot", get(handle_get_config_snapshot))
+        .route(
+            "/schedule/config",
+            get(handle_get_schedule_config).put(handle_save_schedule_config),
+        )
+        .route("/schedule/status", get(handle_schedule_status))
+        .route("/schedule/stop", axum::routing::post(handle_stop_schedule))
+        .route("/schedule/manual/claim", axum::routing::post(handle_claim_manual_task))
+        .route("/schedule/manual/release", axum::routing::post(handle_release_manual_task))
+        .route("/schedule/manual/renew", axum::routing::post(handle_renew_manual_task))
         .route(
             "/config",
             get(handle_get_config)
@@ -593,6 +602,75 @@ async fn handle_get_interface(State(state): State<WebState>) -> impl IntoRespons
     }
 }
 
+async fn handle_get_schedule_config() -> impl IntoResponse {
+    schedule_config_response(crate::schedule::schedule_config())
+}
+
+async fn handle_save_schedule_config(
+    Json(request): Json<crate::schedule::SaveConfig>,
+) -> impl IntoResponse {
+    schedule_config_response(crate::schedule::save_schedule_config(request))
+}
+
+fn schedule_config_response(result: Result<crate::schedule::ConfigSnapshot, String>) -> Response {
+    schedule_response(result)
+}
+
+fn schedule_response<T: serde::Serialize>(result: Result<T, String>) -> Response {
+    match result {
+        Ok(snapshot) => Json(snapshot).into_response(),
+        Err(error) => {
+            let status = match error.as_str() {
+                "SCHEDULE_CONFIG_CHANGED" | "GLOBAL_SCHEDULE_BUSY" => StatusCode::CONFLICT,
+                "INVALID_SCHEDULE_CONFIG" => StatusCode::BAD_REQUEST,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (status, Json(serde_json::json!({ "error": error }))).into_response()
+        }
+    }
+}
+
+async fn handle_schedule_status(State(state): State<WebState>) -> Response {
+    schedule_response(crate::schedule_runtime::current_status(&state.maa_state))
+}
+
+async fn handle_stop_schedule(State(state): State<WebState>) -> Response {
+    schedule_response(crate::schedule_runtime::request_stop(&state.maa_state))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaimManualTask {
+    instance_id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ReleaseManualTask {
+    token: u64,
+}
+
+async fn handle_claim_manual_task(
+    State(state): State<WebState>,
+    Json(request): Json<ClaimManualTask>,
+) -> Response {
+    schedule_response(crate::schedule_runtime::claim_manual(&state.maa_state, &request.instance_id))
+}
+
+async fn handle_release_manual_task(
+    State(state): State<WebState>,
+    Json(request): Json<ReleaseManualTask>,
+) -> StatusCode {
+    crate::schedule_runtime::release_manual(&state.maa_state, request.token);
+    StatusCode::NO_CONTENT
+}
+
+async fn handle_renew_manual_task(
+    State(state): State<WebState>,
+    Json(request): Json<ReleaseManualTask>,
+) -> Response {
+    schedule_response(crate::schedule_runtime::renew_manual(&state.maa_state, request.token))
+}
+
 /// GET /api/config
 /// 返回当前 MXU 配置（JSON 原文）
 async fn handle_get_config(State(state): State<WebState>) -> impl IntoResponse {
@@ -927,6 +1005,10 @@ async fn handle_run_task(
 ) -> impl IntoResponse {
     let mut task_ids = Vec::new();
     let maa = state.maa_state;
+    let _admission = match crate::schedule_runtime::admit_submission(&maa, &instance_id, None, false) {
+        Ok(admission) => admission,
+        Err(error) => return schedule_response::<()>(Err(error)),
+    };
 
     for task in &tasks {
         match run_task_impl(
@@ -970,6 +1052,8 @@ struct StartTasksRequest {
     /// 当前 controller 描述，仅用于遥测埋点
     #[serde(default)]
     controller_info: Option<ControllerInfo>,
+    #[serde(default)]
+    launch_token: Option<u64>,
 }
 
 /// POST /api/maa/instances/:id/tasks/start
@@ -979,6 +1063,12 @@ async fn handle_start_tasks(
     axum::extract::Path(instance_id): axum::extract::Path<String>,
     Json(body): Json<StartTasksRequest>,
 ) -> impl IntoResponse {
+    let _admission = match crate::schedule_runtime::admit_submission(
+        &state.maa_state, &instance_id, body.launch_token, false,
+    ) {
+        Ok(admission) => admission,
+        Err(error) => return schedule_response::<()>(Err(error)),
+    };
     ensure_instance_exists(&state.maa_state, &instance_id);
 
     let cwd = match body.cwd {
@@ -1375,12 +1465,19 @@ struct PretaskRequest {
     #[serde(default)]
     args: Vec<String>,
     cwd: Option<String>,
+    launch_token: Option<u64>,
 }
 async fn handle_run_pretask(
     State(state): State<WebState>,
     axum::extract::Path(instance_id): axum::extract::Path<String>,
     Json(body): Json<PretaskRequest>,
 ) -> impl IntoResponse {
+    let _admission = match crate::schedule_runtime::admit_submission(
+        &state.maa_state, &instance_id, body.launch_token, false,
+    ) {
+        Ok(admission) => admission,
+        Err(error) => return schedule_response::<()>(Err(error)),
+    };
     let cwd = body.cwd.or_else(|| {
         state
             .app_config

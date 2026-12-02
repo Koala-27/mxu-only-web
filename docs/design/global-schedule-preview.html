@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MXU · 定时计划设置原型</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #11151c; --rail: #151a23; --panel: #1b222e; --inset: #151c27;
+      --line: #333e50; --text: #f0f3f8; --muted: #a6b1c2;
+      --accent: #96c4ff; --selected: #263a53; --success: #9ad8b8; --warn: #f6cd91;
+      font: 15px/1.55 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    button, input, select { font: inherit; }
+    button, input, select { border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--inset); }
+    button { padding: .48rem .82rem; cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: .45; cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    input, select { min-width: 0; min-height: 42px; padding: .5rem .64rem; }
+    input[type=checkbox] { min-height: 0; width: 1rem; height: 1rem; accent-color: var(--accent); vertical-align: middle; }
+    p { margin: 0; }
+    h1, h2, h3 { margin: 0; line-height: 1.3; }
+    h1 { font-size: clamp(1.55rem, 4vw, 2.08rem); }
+    h2 { font-size: 1.12rem; }
+    h3 { font-size: .98rem; }
+    a { color: var(--accent); }
+    .top { display: flex; align-items: center; justify-content: space-between; padding: .8rem clamp(1rem, 4vw, 2rem); border-bottom: 1px solid var(--line); background: var(--rail); }
+    .brand { font-weight: 700; letter-spacing: .04em; }
+    .prototype, small, .muted, .field span { color: var(--muted); }
+    .prototype { font-size: .83rem; }
+    .shell { min-height: calc(100vh - 53px); display: grid; grid-template-columns: 185px minmax(0, 1fr); max-width: 1440px; margin: auto; }
+    .rail { border-right: 1px solid var(--line); background: var(--rail); padding: 1.55rem 1rem; }
+    .rail strong { display: block; margin: 0 .62rem .85rem; }
+    .rail a, .rail span { display: block; text-decoration: none; padding: .5rem .62rem; border-radius: 8px; }
+    .rail a { color: var(--accent); background: var(--selected); font-weight: 650; }
+    .rail span { color: var(--muted); }
+    main { min-width: 0; padding: clamp(1rem, 4vw, 2.5rem); }
+    .intro { display: flex; align-items: start; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+    .intro p { margin-top: .45rem; max-width: 54ch; }
+    .switch { white-space: nowrap; display: flex; align-items: center; gap: .46rem; font-size: .88rem; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, .56fr); gap: 1rem; align-items: start; }
+    .stack { display: grid; gap: .9rem; min-width: 0; }
+    .card { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 1rem; }
+    .head, .controls, .row-actions, .inline { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+    .head { justify-content: space-between; }
+    .controls { justify-content: flex-end; }
+    .primary { background: var(--accent); color: #0d263f; border-color: var(--accent); font-weight: 650; }
+    .danger { color: #ffb4bf; }
+    .overview { display: flex; flex-wrap: wrap; gap: .55rem; }
+    .plan-tab { flex: 1 1 9rem; padding: .55rem .68rem; text-align: left; min-width: 0; }
+    .plan-tab strong, .plan-tab small { display: block; overflow-wrap: anywhere; }
+    .plan-tab[aria-pressed=true] { background: var(--selected); border-color: #79a8dc; }
+    .fields { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: .7rem; margin: .9rem 0; }
+    .field { display: grid; gap: .27rem; min-width: 0; font-size: .86rem; }
+    fieldset { border: 0; padding: 0; margin: .75rem 0; }
+    legend { color: var(--muted); padding: 0; margin-bottom: .3rem; font-size: .86rem; }
+    .days { display: flex; gap: .35rem; flex-wrap: wrap; }
+    .day { min-width: 2.35rem; padding: .35rem .5rem; }
+    .day[aria-pressed=true] { background: var(--selected); color: var(--accent); border-color: #53779f; }
+    .days-toolbar { margin-bottom: .45rem; }
+    .days-toolbar button { padding: .23rem .56rem; font-size: .82rem; }
+    .queue { border-top: 1px solid var(--line); padding-top: .88rem; margin-top: .9rem; }
+    .steps { list-style: none; margin: .55rem 0; padding: 0; }
+    .step { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) auto; gap: .55rem; align-items: center; padding: .4rem .45rem; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); }
+    .step select { width: 100%; }
+    .number { background: var(--selected); color: var(--accent); border-radius: 6px; text-align: center; }
+    .row-actions { flex-wrap: nowrap; gap: .27rem; }
+    .row-actions button { padding: .38rem .47rem; }
+    .rest { color: var(--muted); font-size: .78rem; padding: .15rem 0 .15rem 2.75rem; }
+    .footer { border-top: 1px solid var(--line); padding-top: .85rem; margin-top: .95rem; }
+    .footer p { margin-top: .48rem; color: var(--muted); font-size: .83rem; }
+    .part { border-top: 1px solid var(--line); padding-top: .75rem; margin-top: .75rem; }
+    .timeline { list-style: none; padding: 0; display: grid; gap: 0; margin: .75rem 0 0; }
+    .event { position: relative; display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); gap: .56rem; padding: .31rem 0 .44rem; overflow-wrap: anywhere; }
+    .event time { color: var(--accent); font-variant-numeric: tabular-nums; }
+    .event.wait time, .event.wait span { color: var(--warn); }
+    .event.done time, .event.done span { color: var(--success); }
+    .event small { display: block; }
+    .compact { font-size: .84rem; }
+    details { margin-top: 1rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    details h3 { margin: .85rem 0 .25rem; }
+    details p, details ul { color: var(--muted); }
+    details ul { padding-left: 1.25rem; }
+    li + li { margin-top: .28rem; }
+    @media (max-width: 1050px) { .shell { grid-template-columns: 145px minmax(0, 1fr); } .workspace { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 650px) { .shell { display: block; } .rail { padding: .6rem 1rem; border-right: 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: .5rem; } .rail strong { margin: 0 .4rem 0 0; } .rail span { display: none; } .intro { flex-wrap: wrap; } .fields { grid-template-columns: 1fr 1fr; } .fields .field:first-child { grid-column: 1 / -1; } }
+    @media (max-width: 370px) { .step { grid-template-columns: 1.55rem minmax(0, 1fr); } .row-actions { grid-column: 2; justify-content: flex-end; } }
+  </style>
+</head>
+<body>
+  <header class="top"><span class="brand">MXU</span><span class="prototype">交互原型 · 不连接 MaaEnd</span></header>
+  <div class="shell">
+    <nav class="rail" aria-label="设置目录">
+      <strong>设置</strong>
+      <span>外观</span><span>常规</span>
+      <a href="#schedule" aria-current="page">定时计划</a>
+      <span>快捷键</span><span>Web 服务</span><span>调试</span><span>关于</span>
+    </nav>
+    <main id="schedule">
+      <div class="intro">
+        <div><h1>定时计划</h1><p class="muted">到点加入队列。每次只执行一条计划，按顺序运行其中的标签页。</p></div>
+        <label class="switch"><input type="checkbox" id="master" checked>启用定时执行</label>
+      </div>
+      <div class="workspace">
+        <div class="stack">
+          <section class="card stack" aria-labelledby="plan-heading">
+            <div class="head">
+              <h2 id="plan-heading">全部计划</h2>
+              <div class="controls">
+                <button type="button" id="add-plan">＋ 新建计划</button>
+                <button type="button" id="save" class="primary">保存计划</button>
+              </div>
+            </div>
+            <div class="overview" id="plans" aria-label="选择要编辑的计划"></div>
+            <small>同一时刻到点时，列表中靠前的计划先排队。</small>
+            <p class="muted compact" id="status" role="status" aria-live="polite"></p>
+          </section>
+          <section class="card" id="editor" aria-labelledby="edit-heading">
+            <div class="head"><h2 id="edit-heading">编辑计划</h2><label class="switch"><input type="checkbox" id="enabled">启用此计划</label></div>
+            <div class="fields">
+              <label class="field"><span>计划名称</span><input id="name" maxlength="60" autocomplete="off"></label>
+              <label class="field"><span>执行时间（本地）</span><input id="time" type="time" required></label>
+              <label class="field"><span>步骤间休息（秒）</span><input id="rest" type="number" min="0" max="86400" step="1" required></label>
+            </div>
+            <fieldset>
+              <legend>重复日期</legend>
+              <div class="inline days-toolbar">
+                <button type="button" id="select-every-day">每天</button>
+                <button type="button" id="clear-days">清空</button>
+                <small id="repeat-summary"></small>
+              </div>
+              <div class="days" id="days"></div>
+            </fieldset>
+            <label class="field"><span>步骤失败时</span><select id="failure"><option value="stop">结束这条计划</option><option value="continue">记录失败，休息后继续下一步</option></select></label>
+            <div class="queue">
+              <div class="head"><h3>执行顺序</h3><button type="button" id="add-step">＋ 添加标签页</button></div>
+              <ol class="steps" id="steps"></ol>
+              <small>步骤结束并完成资源清理后开始计时。最后一步完成后结束计划。</small>
+            </div>
+            <div class="footer">
+              <div class="head">
+                <button type="button" id="delete-plan" class="danger">删除计划</button>
+                <div class="controls">
+                  <button type="button" id="plan-up">计划提前</button><button type="button" id="plan-down">计划后移</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <section class="card" aria-labelledby="sim-heading">
+          <div class="head"><h2 id="sim-heading">执行预演</h2><button id="simulate" type="button">预演一天</button></div>
+          <div class="part">
+            <label class="field"><span>预演星期</span><select id="simulate-day"></select></label>
+          </div>
+          <p class="muted compact part">按当前编辑内容预演所选星期的计划。示例中 D 耗时 6 小时，用来观察第二条计划到点后的排队行为。</p>
+          <ol class="timeline" id="timeline" aria-live="polite"></ol>
+          <p class="muted compact part">休息时间只用于同一计划的两个步骤之间。上一条计划完成后，等待中的下一条计划可以立即开始。</p>
+        </section>
+      </div>
+      <details class="card" id="design">
+        <summary>设计说明与验收范围</summary>
+        <h3>触发与排队</h3>
+        <p>设置页可保存多条计划，每条有启用状态、星期、触发时刻、标签页顺序、步骤间隔和失败策略。以计划 ID、本地日期、触发时刻去重。计划到点按触发时间入队，同刻按设置列表顺序。当前计划在准备、运行、收尾和步骤间休息时均保留队列占用。相同标签页出现在两条不同计划中时按各自顺序执行。</p>
+        <h3>手动任务与失败</h3>
+        <p>到点时已有手动任务，计划等待该任务和资源清理完成。计划占用队列期间，桌面、Web、快捷键、托盘和开机自启动的其他启动请求均显示等待原因并拒绝启动。默认失败结束本计划，完成清理后交接给下一条。也可为单条计划选择失败后继续。手动停止当前计划会取消其余步骤，等待中的其他计划仍保留。排队时冻结步骤顺序，改动从下次入队生效。停用或删除计划时取消对应的未开跑批次，当前批次继续执行。标签页被删除时按失败策略处理。</p>
+        <h3>持久化与旧配置</h3>
+        <p>计划保存在 mxu.exe 同目录的 mxu-schedule.json 中，步骤保存稳定的标签页 ID。触发记录由后端持久化。MXU 整个进程未运行时不补跑；退出或崩溃后把未完成的批次标为中断，当次不自动重放。已经入队而一直未开始的计划在当地日期结束时过期，已运行的批次可以跨午夜完成。升级时预览旧计划：每条启用的旧定时规则可迁为单步骤计划，多时刻展开为多条；由用户确认启用。A 的 04:00 和 B 的 05:00 要合成一条链时，由用户在设置中明确选择顺序。</p>
+        <h3>实现分工</h3>
+        <p>设置页负责编辑、显示队列，以及发出保存或停止命令。Rust 后端负责统一的触发去重、排队、任务准入、占用和完成确认，启动许可须在连接或前置动作之前取得。首版复用 MXU 桌面 WebView 的启动流程来连接控制器、运行前置动作和加载资源，用后端批次 ID 和 Agent 清理结果确认本步骤结束。后端发出启动请求后必须收到确认。执行端退出、页面重载或失联时将批次标为中断，并等待后端释放资源后再派发。全局队列的范围为同一 MXU 后端进程，浏览器页面可编辑计划和查看状态。</p>
+        <h3>验收</h3>
+        <ul>
+          <li>04:00 的计划按 A → B → C → D 执行。A 到 05:00 仍运行时，B 继续等待，A 收尾后等待 60 秒再启动 B。</li>
+          <li>12:00 的 B → F 计划与上一条重叠时等待且仅入队一次。覆盖同刻触发、休息为 0、跨午夜及重启去重。</li>
+          <li>只勾选周一和周三的计划在这两天到点入队，周二等未勾选日期跳过，其他计划按自己的重复日期执行。</li>
+          <li>覆盖准备阶段与手动启动同时发生、瞬间完成、Agent 尚未退出、启动失败、用户停止、标签页删除及迁移确认。</li>
+        </ul>
+      </details>
+    </main>
+  </div>
+  <script>
+    'use strict';
+    const byId = (id) => document.getElementById(id);
+    const tabs = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const durations = { A: 75, B: 35, C: 30, D: 360, E: 30, F: 25 };
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+    const everyDay = [0, 1, 2, 3, 4, 5, 6];
+    const defaults = [
+      { name: '计划 1', time: '04:00', rest: '60', enabled: true, days: [...everyDay], steps: ['A', 'B', 'C', 'D'], failure: 'stop' },
+      { name: '计划 2', time: '12:00', rest: '60', enabled: true, days: [...everyDay], steps: ['B', 'F'], failure: 'stop' },
+    ];
+    const storageKey = 'mxu-global-schedule-preview-v1';
+    let draft = { enabled: true, plans: defaults };
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (saved && Array.isArray(saved.plans)) draft = saved;
+    } catch {}
+    let selected = 0;
+    const editor = byId('editor');
+    const announce = (text) => { byId('status').textContent = text; };
+    const create = (tag, text, className) => {
+      const element = document.createElement(tag);
+      if (text !== undefined) element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    };
+    const button = (text, label, handle, disabled = false) => {
+      const control = create('button', text);
+      control.type = 'button';
+      if (label) control.setAttribute('aria-label', label);
+      control.disabled = disabled;
+      control.addEventListener('click', handle);
+      return control;
+    };
+    const move = (items, from, to) => {
+      [items[from], items[to]] = [items[to], items[from]];
+    };
+    const selectedPlan = () => draft.plans[selected];
+    const planName = (plan, index) => plan.name.trim() || '计划 ' + (index + 1);
+    const formatTime = (absolute) => {
+      if (!Number.isFinite(absolute)) return '—';
+      const day = Math.floor(absolute / 86400);
+      const sec = absolute % 86400;
+      const hh = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const mm = String(Math.floor(sec % 3600 / 60)).padStart(2, '0');
+      const ss = sec % 60;
+      return hh + ':' + mm + (ss ? ':' + String(ss).padStart(2, '0') : '') + (day ? ' +' + day + '天' : '');
+    };
+    function renderPlans() {
+      byId('plans').replaceChildren(...draft.plans.map((plan, index) => {
+        const control = button('', null, () => {
+          selected = index;
+          render();
+          byId('name').focus();
+        });
+        control.className = 'plan-tab';
+        control.setAttribute('aria-pressed', String(index === selected));
+        const order = plan.steps.length ? plan.steps.join(' → ') : '未添加标签页';
+        control.append(create('strong', planName(plan, index)), create('small', (plan.time || '未设置时间') + ' · ' + (plan.enabled ? order : '已停用')));
+        return control;
+      }));
+      if (!draft.plans.length) byId('plans').append(create('p', '暂无计划', 'muted'));
+    }
+    function renderSteps(plan) {
+      const list = byId('steps');
+      list.replaceChildren();
+      plan.steps.forEach((tab, index) => {
+        if (index > 0) {
+          const gap = create('li', Number(plan.rest) > 0 ? '休息 ' + plan.rest + ' 秒' : '完成后立即继续', 'rest');
+          gap.setAttribute('aria-hidden', 'true');
+          list.append(gap);
+        }
+        const row = create('li', undefined, 'step');
+        const select = create('select');
+        select.setAttribute('aria-label', '第 ' + (index + 1) + ' 步标签页');
+        select.replaceChildren(...tabs.map((name) => new Option('标签页 ' + name, name)));
+        select.value = tab;
+        select.addEventListener('change', () => {
+          plan.steps[index] = select.value;
+          renderPlans();
+        });
+        const actions = create('div', undefined, 'row-actions');
+        const reposition = (target, label) => {
+          move(plan.steps, index, target);
+          render();
+          const step = byId('steps').querySelectorAll('.step')[target];
+          const control = step.querySelector('[aria-label="' + label + '"]');
+          (control.disabled ? step.querySelector('select') : control).focus();
+        };
+        actions.append(
+          button('↑', '上移步骤', () => reposition(index - 1, '上移步骤'), index === 0),
+          button('↓', '下移步骤', () => reposition(index + 1, '下移步骤'), index === plan.steps.length - 1),
+          button('×', '移除步骤', () => { plan.steps.splice(index, 1); render(); byId('add-step').focus(); }),
+        );
+        row.append(create('span', String(index + 1), 'number'), select, actions);
+        list.append(row);
+      });
+      if (!plan.steps.length) list.append(create('li', '请添加至少一个标签页', 'muted'));
+    }
+    const orderedDays = [1, 2, 3, 4, 5, 6, 0];
+    function updateRepeatSummary(plan) {
+      const days = orderedDays.filter((day) => plan.days.includes(day));
+      byId('repeat-summary').textContent = days.length === everyDay.length
+        ? '每天执行'
+        : days.length ? '每周' + days.map((day) => weekdays[day]).join('、') : '请选择星期';
+    }
+    function renderDays(plan) {
+      byId('days').replaceChildren(...orderedDays.map((day) => {
+        const control = button(weekdays[day], '星期' + weekdays[day], () => {
+          if (plan.days.includes(day)) plan.days = plan.days.filter((entry) => entry !== day);
+          else plan.days.push(day);
+          control.setAttribute('aria-pressed', String(plan.days.includes(day)));
+          updateRepeatSummary(plan);
+        });
+        control.className = 'day';
+        control.setAttribute('aria-pressed', String(plan.days.includes(day)));
+        return control;
+      }));
+      updateRepeatSummary(plan);
+    }
+    function render() {
+      renderPlans();
+      const plan = selectedPlan();
+      editor.hidden = !plan;
+      if (!plan) return;
+      ['name', 'time', 'rest', 'failure'].forEach((field) => { byId(field).value = plan[field]; });
+      byId('enabled').checked = plan.enabled;
+      byId('plan-up').disabled = selected === 0;
+      byId('plan-down').disabled = selected === draft.plans.length - 1;
+      renderDays(plan);
+      renderSteps(plan);
+    }
+    function validate() {
+      for (let index = 0; index < draft.plans.length; index += 1) {
+        const plan = draft.plans[index];
+        if (!plan.enabled) continue;
+        const rest = Number(plan.rest);
+        if (!plan.name.trim() || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(plan.time) || !plan.days.length ||
+            !plan.steps.length || plan.rest === '' || !Number.isInteger(rest) || rest < 0 || rest > 86400) {
+          selected = index;
+          render();
+          return '请填写计划名称、时间、重复日期和执行步骤，休息时间须为 0 至 86400 秒。';
+        }
+      }
+      return '';
+    }
+    function simulate() {
+      const timeline = byId('timeline');
+      timeline.replaceChildren();
+      const error = validate();
+      if (error) {
+        timeline.append(create('li', error, 'muted'));
+        return;
+      }
+      if (!draft.enabled) {
+        timeline.append(create('li', '定时执行已关闭。', 'muted'));
+        return;
+      }
+      const previewDay = Number(byId('simulate-day').value);
+      const ready = draft.plans.map((plan, index) => {
+        const [hour, minute] = plan.time.split(':').map(Number);
+        return { plan, index, due: hour * 3600 + minute * 60 };
+      }).filter(({ plan }) => plan.enabled && plan.days.includes(previewDay))
+        .sort((left, right) => left.due - right.due || left.index - right.index);
+      if (!ready.length) {
+        timeline.append(create('li', '周' + weekdays[previewDay] + '没有启用的计划。', 'muted'));
+        return;
+      }
+      let availableAt = 0;
+      const events = [];
+      const addEvent = (at, label, kind = '', detail = '') => {
+        events.push({ at, label, kind, detail });
+      };
+      for (const { plan, index, due } of ready) {
+        const name = planName(plan, index);
+        if (availableAt >= 86400 && due < availableAt) {
+          addEvent(due, name + ' 到点排队', 'wait');
+          addEvent(86400, name + ' 等待过期', 'wait');
+          continue;
+        }
+        const start = Math.max(availableAt, due);
+        if (start > due) addEvent(due, name + ' 到点排队', 'wait', '预计 ' + formatTime(start) + ' 开始');
+        let cursor = start;
+        plan.steps.forEach((tab, stepIndex) => {
+          const finish = cursor + durations[tab] * 60;
+          addEvent(cursor, name + ' · 标签页 ' + tab, '', '预计 ' + formatTime(finish) + ' 完成');
+          cursor = finish + (stepIndex < plan.steps.length - 1 ? Number(plan.rest) : 0);
+        });
+        addEvent(cursor, name + ' 完成', 'done');
+        availableAt = cursor;
+      }
+      events.sort((left, right) => left.at - right.at);
+      for (const { at, label, kind, detail } of events) {
+        const description = create('span', label);
+        if (detail) description.append(create('small', detail));
+        const event = create('li', undefined, 'event ' + kind);
+        event.append(create('time', formatTime(at)), description);
+        timeline.append(event);
+      }
+    }
+    byId('master').checked = draft.enabled;
+    byId('master').addEventListener('change', (event) => {
+      draft.enabled = event.target.checked;
+      simulate();
+    });
+    const simulateDay = byId('simulate-day');
+    simulateDay.replaceChildren(...orderedDays.map((day) => new Option('周' + weekdays[day], String(day))));
+    simulateDay.value = String(new Date().getDay());
+    simulateDay.addEventListener('change', simulate);
+    [['select-every-day', everyDay], ['clear-days', []]].forEach(([id, days]) => {
+      byId(id).addEventListener('click', () => {
+        const plan = selectedPlan();
+        plan.days = [...days];
+        renderDays(plan);
+      });
+    });
+    ['name', 'time', 'rest', 'failure', 'enabled'].forEach((field) => {
+      byId(field).addEventListener('input', (event) => {
+        const plan = selectedPlan();
+        plan[field] = field === 'enabled' ? event.target.checked : event.target.value;
+        renderPlans();
+        if (field === 'rest') renderSteps(plan);
+        announce('');
+      });
+    });
+    byId('add-plan').addEventListener('click', () => {
+      const index = draft.plans.length;
+      draft.plans.push({ name: '计划 ' + (index + 1), time: '04:00', rest: '60', enabled: true, days: [...everyDay], steps: [], failure: 'stop' });
+      selected = index;
+      render();
+      byId('name').focus();
+    });
+    byId('delete-plan').addEventListener('click', () => {
+      draft.plans.splice(selected, 1);
+      selected = Math.max(0, Math.min(selected, draft.plans.length - 1));
+      render();
+      byId('add-plan').focus();
+    });
+    byId('add-step').addEventListener('click', () => {
+      const plan = selectedPlan();
+      plan.steps.push(tabs.find((tab) => !plan.steps.includes(tab)) || tabs[0]);
+      render();
+      byId('steps').querySelector('.step:last-child select').focus();
+    });
+    [['plan-up', -1], ['plan-down', 1]].forEach(([id, offset]) => {
+      byId(id).addEventListener('click', () => {
+        move(draft.plans, selected, selected + offset);
+        selected += offset;
+        render();
+        byId('plans').children[selected].focus();
+      });
+    });
+    byId('save').addEventListener('click', () => {
+      const error = validate();
+      if (error) { announce(error); return; }
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(draft));
+        announce('原型配置已保存在当前浏览器。');
+      } catch {
+        announce('浏览器阻止本地保存，配置仅在当前页面有效。');
+      }
+      simulate();
+    });
+    byId('simulate').addEventListener('click', simulate);
+    render();
+    simulate();
+  </script>
+</body>
+</html>

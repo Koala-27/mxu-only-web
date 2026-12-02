@@ -848,6 +848,7 @@ pub struct ControllerPoolEntry {
 /// MaaFramework 运行时状态
 #[derive(Default)]
 pub struct MaaState {
+    pub(crate) schedule: Mutex<crate::schedule::Schedule>,
     pub lib_dir: Mutex<Option<PathBuf>>,
     pub resource_dir: Mutex<Option<PathBuf>>,
     pub instances: Mutex<HashMap<String, InstanceRuntime>>,

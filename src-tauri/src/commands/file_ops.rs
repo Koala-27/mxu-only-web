@@ -6,7 +6,7 @@ use log::debug;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::utils::{get_app_data_dir, get_exe_directory, get_project_directory, normalize_path};
 
@@ -27,6 +27,8 @@ const DEBUG_EXPORTS_DIR: &str = "debug_exports";
 /// tauri-plugin-log 从进程启动起一直握着这个文件（见 `lib.rs` 的 `file_name: mxu-tauri`）。
 /// Windows 上删除已打开文件只会摘掉目录项，后续写入进已删除句柄，导出就看不到启动日志。
 const ACTIVE_TAURI_LOG_FILE: &str = "mxu-tauri.log";
+static LOG_FILE_OPERATIONS: Mutex<()> = Mutex::new(());
+static SCHEDULED_EXPORT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 struct ExportEntry {
@@ -493,6 +495,7 @@ fn clear_log_dirs(debug_dir: &Path, exports_dir: &Path, exclude_file_name: Optio
 /// 返回删除的文件与产物总数。
 #[tauri::command]
 pub fn clear_log_files(exclude_file_name: Option<String>) -> Result<u64, String> {
+    let _guard = LOG_FILE_OPERATIONS.lock().map_err(|e| e.to_string())?;
     let data_dir = get_app_data_dir()?;
 
     Ok(clear_log_dirs(
@@ -710,14 +713,177 @@ fn export_logs_blocking(
     project_name: Option<String>,
     project_version: Option<String>,
 ) -> Result<String, String> {
+    let _guard = LOG_FILE_OPERATIONS.lock().map_err(|e| e.to_string())?;
     // 日志在数据目录下（macOS: ~/Library/Application Support/MXU/debug）
     export_logs_from_dir(&get_app_data_dir()?, project_name, project_version)
+}
+
+pub(crate) fn export_scheduled_step_logs(
+    data_dir: &Path,
+    instance_name: &str,
+    entries: &[super::types::LogEntryDto],
+) -> Result<String, String> {
+    let _guard = LOG_FILE_OPERATIONS.lock().map_err(|e| e.to_string())?;
+    let debug_dir = data_dir.join(DEBUG_DIR);
+    ensure_scheduled_debug_root(&debug_dir)?;
+    let label: String = instance_name
+        .chars()
+        .take(60)
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let sequence = SCHEDULED_EXPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let path = export_logs_archive(
+        data_dir,
+        Some(format!("scheduled-{label}-{sequence}")),
+        None,
+        Some(entries),
+    )?;
+    clear_scheduled_debug(&debug_dir).map_err(|error| format!("{} ({path})", error))?;
+    Ok(path)
+}
+
+fn ensure_scheduled_debug_root(debug_dir: &Path) -> Result<(), String> {
+    let root = std::fs::symlink_metadata(debug_dir).map_err(|error| error.to_string())?;
+    if root.is_symlink() {
+        return Err("Cannot clean a linked debug directory".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if root.file_attributes() & 0x400 != 0 {
+            return Err("Cannot clean a redirected debug directory".into());
+        }
+    }
+    Ok(())
+}
+
+fn clear_scheduled_debug(debug_dir: &Path) -> Result<(), String> {
+    ensure_scheduled_debug_root(debug_dir)?;
+    let mut failures = Vec::new();
+    for entry in std::fs::read_dir(debug_dir).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        let path = entry.path();
+        let kind = entry.file_type().map_err(|error| error.to_string())?;
+        if name == "record" && kind.is_dir() {
+            continue;
+        }
+        let result = if name == ACTIVE_TAURI_LOG_FILE && kind.is_file() {
+            // The logger holds an append-mode handle throughout the application run.
+            std::fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&path)
+                .map(drop)
+        } else if kind.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::FileTypeExt;
+                if kind.is_symlink_dir() {
+                    std::fs::remove_dir(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                }
+            }
+            #[cfg(not(windows))]
+            std::fs::remove_file(&path)
+        };
+        if let Err(error) = result {
+            failures.push(format!("{}: {}", path.display(), error));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n"))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn scheduled_export_keeps_record_and_archives_the_instance_and_framework_logs() {
+    use std::io::Read;
+
+    let root = tempfile::tempdir().unwrap();
+    let debug = root.path().join(DEBUG_DIR);
+    std::fs::create_dir_all(debug.join("record")).unwrap();
+    std::fs::create_dir_all(debug.join("other")).unwrap();
+    std::fs::write(debug.join("record/retained.png"), b"record").unwrap();
+    std::fs::write(debug.join("maafw.log"), b"framework").unwrap();
+    std::fs::write(debug.join(ACTIVE_TAURI_LOG_FILE), b"tauri").unwrap();
+    std::fs::write(debug.join("other/obsolete.log"), b"old run").unwrap();
+    let entry = super::types::LogEntryDto {
+        id: "1".into(),
+        timestamp: "04:00".into(),
+        log_type: "info".into(),
+        message: "tab A only".into(),
+        html: None,
+    };
+
+    let output = export_scheduled_step_logs(root.path(), "A", &[entry]).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
+    let mut logs = String::new();
+    zip.by_name("instance-logs.json")
+        .unwrap()
+        .read_to_string(&mut logs)
+        .unwrap();
+    assert!(logs.contains("tab A only"));
+    assert_eq!(
+        std::fs::read(debug.join("record/retained.png")).unwrap(),
+        b"record"
+    );
+    let mut framework_log = String::new();
+    zip.by_name("maafw.log")
+        .unwrap()
+        .read_to_string(&mut framework_log)
+        .unwrap();
+    assert_eq!(framework_log, "framework");
+    assert!(!debug.join("maafw.log").exists());
+    assert_eq!(
+        std::fs::metadata(debug.join(ACTIVE_TAURI_LOG_FILE))
+            .unwrap()
+            .len(),
+        0
+    );
+    assert!(!debug.join("other").exists());
+}
+
+#[cfg(test)]
+#[test]
+fn scheduled_export_does_not_clean_debug_if_export_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let debug = root.path().join(DEBUG_DIR);
+    std::fs::create_dir_all(&debug).unwrap();
+    let broken = debug.join("broken.log.gz");
+    let unaffected = debug.join("known.log");
+    std::fs::write(&broken, b"not a gzip stream").unwrap();
+    std::fs::write(&unaffected, b"diagnostics").unwrap();
+    assert!(export_scheduled_step_logs(root.path(), "A", &[]).is_err());
+    assert_eq!(std::fs::read(unaffected).unwrap(), b"diagnostics");
+    assert!(broken.is_file());
 }
 
 fn export_logs_from_dir(
     data_dir: &Path,
     project_name: Option<String>,
     project_version: Option<String>,
+) -> Result<String, String> {
+    export_logs_archive(data_dir, project_name, project_version, None)
+}
+
+fn export_logs_archive(
+    data_dir: &Path,
+    project_name: Option<String>,
+    project_version: Option<String>,
+    instance_logs: Option<&[super::types::LogEntryDto]>,
 ) -> Result<String, String> {
     use std::fs::File;
     use zip::write::SimpleFileOptions;
@@ -730,7 +896,11 @@ fn export_logs_from_dir(
     }
 
     let now = chrono::Local::now();
-    let date_str = now.format("%Y%m%d-%H%M%S");
+    let date_str = now.format(if instance_logs.is_some() {
+        "%Y%m%d-%H%M%S-%f"
+    } else {
+        "%Y%m%d-%H%M%S"
+    });
     let name = project_name.unwrap_or_else(|| "mxu".to_string());
     let version = project_version.unwrap_or_default();
     let dir_name = if version.is_empty() {
@@ -768,8 +938,29 @@ fn export_logs_from_dir(
     }
     regular_entries.sort_by(|a, b| a.archive_name.cmp(&b.archive_name));
 
-    let config_dir = data_dir.join("config");
-    regular_entries.extend(collect_files_recursively(&config_dir, "config")?);
+    let staging_dir = tempfile::Builder::new()
+        .prefix("mxu-log-export-")
+        .tempdir()
+        .map_err(|error| error.to_string())?;
+    if let Some(logs) = instance_logs {
+        let name = "instance-logs.json";
+        let path = staging_dir.path().join(name);
+        let logs = serde_json::to_value(logs).map_err(|error| error.to_string())?;
+        let logs =
+            super::log_secrets::redact_serializable(logs).ok_or("Cannot redact scheduled logs")?;
+        std::fs::write(
+            &path,
+            serde_json::to_vec_pretty(&logs).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+        regular_entries.push(ExportEntry {
+            source_path: path,
+            archive_name: name.into(),
+        });
+    } else {
+        let config_dir = data_dir.join("config");
+        regular_entries.extend(collect_files_recursively(&config_dir, "config")?);
+    }
     regular_entries.extend(collect_debug_subdir_files(
         &debug_dir,
         &["log", "json", "dmp"],
@@ -793,10 +984,6 @@ fn export_logs_from_dir(
         return Err("没有可导出的日志文件".to_string());
     }
 
-    let staging_dir = tempfile::Builder::new()
-        .prefix("mxu-log-export-")
-        .tempdir()
-        .map_err(|error| error.to_string())?;
     prepare_gzip_logs(&mut all_entries, staging_dir.path())?;
 
     // ─── 4. 分卷打包 ───
@@ -871,6 +1058,11 @@ fn export_logs_from_dir(
                 wrote_any = true;
                 volume_file_count += 1;
                 total_files_written += 1;
+            } else if instance_logs.is_some() {
+                return Err(format!(
+                    "Cannot archive {} before cleanup",
+                    entry.source_path.display()
+                ));
             }
         }
 

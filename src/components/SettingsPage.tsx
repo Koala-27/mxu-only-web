@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   ChevronRight,
   Globe,
+  CalendarClock,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -28,6 +29,7 @@ import {
   AppearanceSection,
   HotkeySection,
   GeneralSection,
+  GlobalScheduleSection,
   DebugSection,
   AboutSection,
   CustomAccentModal,
@@ -267,6 +269,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
       items.push({ id: 'task-settings', icon: LayoutGrid, labelKey: 'settings.taskSettings' });
     }
     items.push({ id: 'general', icon: Settings2, labelKey: 'settings.general' });
+    items.push({ id: 'global-schedule', icon: CalendarClock, labelKey: 'globalSchedule.title' });
     items.push({ id: 'hotkeys', icon: Keyboard, labelKey: 'settings.hotkeys' });
     items.push({ id: 'webserver', icon: Globe, labelKey: 'webserver.title' });
     items.push(
@@ -487,6 +490,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
 
             {/* 通用设置 */}
             <GeneralSection />
+            <GlobalScheduleSection />
 
             {/* 快捷键设置 */}
             <HotkeySection />

@@ -1,5 +1,7 @@
 pub mod commands;
 mod mxu_actions;
+mod schedule;
+mod schedule_runtime;
 pub mod screenshot_service;
 #[cfg(windows)]
 pub mod single_instance;
@@ -237,7 +239,8 @@ pub fn run() {
             }
 
             // DLL 加载完成后再注册 maa_state（确保 lib_dir 已设置）
-            app.manage(maa_state);
+            app.manage(maa_state.clone());
+            schedule_runtime::start_worker(app.handle().clone(), maa_state, app_config);
 
             // 初始化系统托盘
             if let Err(e) = tray::init_tray(app.handle()) {
@@ -252,6 +255,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            schedule::schedule_config,
+            schedule::save_schedule_config,
+            schedule_runtime::schedule_status,
+            schedule_runtime::stop_schedule,
+            schedule_runtime::begin_manual_task,
+            schedule_runtime::end_manual_task,
+            schedule_runtime::renew_manual_task,
+            schedule_runtime::poll_schedule_executor,
+            schedule_runtime::report_schedule_start,
             commands::log_secrets::register_log_secrets,
             commands::focus::pending_focus,
             commands::focus::acknowledge_focus,

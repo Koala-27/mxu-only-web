@@ -705,6 +705,7 @@ export const maaService = {
     piEnvs?: Record<string, string>,
     controllerInfo?: ControllerTelemetryInfo,
     logRedactSecrets?: string[],
+    launchToken?: number,
   ): Promise<number[]> {
     await this.registerLogSecrets(logRedactSecrets);
     log.info('启动任务, 实例:', instanceId, ', 任务数:', tasks.length, ', cwd:', cwd || '.');
@@ -734,6 +735,7 @@ export const maaService = {
           tcp_compat_mode: tcpCompatMode || false,
           pi_envs: agentConfigs && agentConfigs.length > 0 && piEnvs ? piEnvs : null,
           controller_info: controllerInfo ?? null,
+          launch_token: launchToken ?? null,
         }),
       );
       log.info('任务已提交 (HTTP), taskIds:', result.taskIds);
@@ -749,6 +751,7 @@ export const maaService = {
         tcpCompatMode: tcpCompatMode || false,
         piEnvs: hasAgent && piEnvs ? piEnvs : null,
         controllerInfo: controllerInfo ?? null,
+        launchToken: launchToken ?? null,
       }),
     );
     log.info('任务已提交, taskIds:', taskIds);
@@ -1113,6 +1116,7 @@ export const maaService = {
     cwd?: string,
     waitForExit: boolean = true,
     useCmd: boolean = false,
+    launchToken?: number,
   ): Promise<number> {
     if (!isTauri()) {
       throw new Error('此功能仅在 Tauri 环境中可用');
@@ -1126,6 +1130,7 @@ export const maaService = {
         cwd: cwd || null,
         waitForExit,
         useCmd,
+        launchToken: launchToken ?? null,
       });
       log.info('动作执行完成, 退出码:', exitCode);
       return exitCode;
@@ -1152,6 +1157,7 @@ export const maaService = {
     program: string,
     args: string[],
     cwd?: string,
+    launchToken?: number,
   ): Promise<number> {
     await this.registerLogSecrets();
     log.info('执行预任务:', program);
@@ -1160,6 +1166,7 @@ export const maaService = {
         program,
         args,
         cwd,
+        launch_token: launchToken ?? null,
       });
       return result.exitCode;
     }
@@ -1168,6 +1175,7 @@ export const maaService = {
       program,
       args,
       cwd: cwd || null,
+      launchToken: launchToken ?? null,
     });
     log.info('预任务执行完成, 退出码:', exitCode);
     return exitCode;

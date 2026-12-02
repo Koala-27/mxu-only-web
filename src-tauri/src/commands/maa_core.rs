@@ -1631,6 +1631,7 @@ pub fn maa_run_task(
     selected_task_id: Option<String>,
 ) -> Result<i64, String> {
     info!("maa_run_task called, entry: {}", entry);
+    let _admission = crate::schedule_runtime::admit_submission(&state, &instance_id, None, false)?;
     let app_clone = app.clone();
     let result = run_task_impl(
         &app,
@@ -1680,6 +1681,7 @@ pub fn stop_task_impl(
     state: &Arc<MaaState>,
     instance_id: &str,
 ) -> Result<(), String> {
+    crate::schedule_runtime::cancel_instance_schedule(state, instance_id);
     let completion = {
         let mut instances = state.instances.lock().map_err(|e| e.to_string())?;
         let instance = instances.get_mut(instance_id).ok_or("Instance not found")?;

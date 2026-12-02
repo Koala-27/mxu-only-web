@@ -47,7 +47,6 @@ import {
   isDesktopWindowControllerType,
 } from '@/utils/controller';
 import { buildPlayCoverControllerConfig } from '@/utils/playCoverController';
-import { SchedulePanel } from './SchedulePanel';
 import type {
   Instance,
   TaskItem,
@@ -58,18 +57,16 @@ import type {
 import { resolveI18nText } from '@/services/contentResolver';
 import { getInterfaceLangKey } from '@/i18n';
 import { PermissionModal } from './toolbar/PermissionModal';
-import { ScheduleButton } from './toolbar/ScheduleButton';
 import { BuiltinSkinCompanion } from './skins/BuiltinSkinCompanion';
 import {
   startGlobalCallbackListener,
   waitForCtrlResult,
   waitForResResult,
 } from '@/components/connection/callbackCache';
-import { scheduleService } from '@/services/scheduleService';
+import { claimManualStart, maintainManualStart, releaseManualStart } from '@/services/globalScheduleService';
 import { stopInstanceTasks } from '@/services/taskStopService';
 import { taskStartService, type TaskStartOptions } from '@/services/taskStartService';
 import { isTaskSelectedForRun, filterTasksForRun } from '@/utils/taskRunFilter';
-import { isTauri } from '@/utils/paths';
 import { buildPiEnvVars } from '@/utils/piEnv';
 import {
   formatCheckboxCountViolation,
@@ -174,7 +171,6 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
     selectedController,
     selectedResource,
     // 定时执行状态
-    scheduleExecutions,
     setScheduleExecution,
     clearScheduleExecution,
     // 回调 ID 映射
@@ -198,7 +194,6 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
 
   const [isStarting, setIsStarting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
-  const [showSchedulePanel, setShowSchedulePanel] = useState(false);
 
   // 自动连接状态
   const [autoConnectPhase, setAutoConnectPhase] = useState<AutoConnectPhase>('idle');
@@ -327,9 +322,9 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
    * @param options 启动选项
    * @returns 是否成功启动
    */
-  const startTasksForInstance = useCallback(
+  const runTasksForInstance = useCallback(
     async (targetInstance: Instance, options?: TaskStartOptions): Promise<boolean> => {
-      const { schedulePolicyName, onPhaseChange, startFromTaskId, singleTaskId } = options || {};
+      const { schedulePolicyName, onPhaseChange, startFromTaskId, singleTaskId, launchToken } = options || {};
       const targetId = targetInstance.id;
       const targetTasks = targetInstance.selectedTasks || [];
       lastStartCancelledRef.current = false;
@@ -516,7 +511,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
               });
 
               throwIfPreActionStopped(targetId);
-              const exitCode = await maaService.runPretask(targetId, item.exec, args, basePath);
+              const exitCode = await maaService.runPretask(targetId, item.exec, args, basePath, launchToken);
               throwIfPreActionStopped(targetId);
 
               if (exitCode !== 0) {
@@ -586,6 +581,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
                 basePath,
                 preAction.waitForExit ?? true,
                 preAction.useCmd ?? false,
+                launchToken,
               );
               throwIfPreActionStopped(targetId);
               preActionExecuted = true;
@@ -1104,6 +1100,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
             useAppStore.getState().globalOptionValues,
             projectInterface?.option ?? {},
           ),
+          launchToken,
         );
 
         startedTaskIds.forEach((maaTaskId, index) => {
@@ -1224,56 +1221,35 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
     ],
   );
 
-  // 调度服务：使用 ref 保持回调始终指向最新闭包
-  const scheduleTriggerRef = useRef<typeof startTasksForInstance>(startTasksForInstance);
-  scheduleTriggerRef.current = startTasksForInstance;
+  const startTasksForInstance = useCallback<typeof runTasksForInstance>(
+    async (instance, options) => {
+      if (options?.launchToken !== undefined) return runTasksForInstance(instance, options);
+
+      let token: number;
+      try {
+        token = await claimManualStart(instance.id);
+      } catch (error) {
+        addLog(instance.id, {
+          type: 'warning',
+          message: t(String(error).includes('GLOBAL_SCHEDULE_BUSY') ? 'globalSchedule.busy' : 'globalSchedule.startUnavailable'),
+        });
+        return false;
+      }
+      const stopRenewing = maintainManualStart(token);
+      try {
+        return await runTasksForInstance(instance, { ...options, launchToken: token });
+      } finally {
+        stopRenewing();
+        await releaseManualStart(token).catch((error) => log.warn('Task admission release failed', error));
+      }
+    },
+    [runTasksForInstance, addLog, t],
+  );
 
   useEffect(() => {
-    taskStartService.setHandler((instance, options) => startTasksForInstance(instance, options));
+    taskStartService.setHandler(startTasksForInstance);
     return () => taskStartService.setHandler(null);
   }, [startTasksForInstance]);
-
-  const addLogRef = useRef(addLog);
-  addLogRef.current = addLog;
-
-  const tRef = useRef(t);
-  tRef.current = t;
-
-  useEffect(() => {
-    if (!isTauri()) return;
-
-    scheduleService.setTriggerCallback(async (inst, policyName, slotLabel) => {
-      const currentT = tRef.current;
-      const currentAddLog = addLogRef.current;
-
-      currentAddLog(inst.id, {
-        type: 'info',
-        message: currentT('logs.messages.scheduleStarting', {
-          policy: policyName,
-          time: slotLabel,
-        }),
-      });
-
-      const started = await scheduleTriggerRef.current(inst, {
-        schedulePolicyName: policyName,
-      });
-
-      if (started) {
-        log.info(`定时任务启动成功: 实例 "${inst.name}"`);
-      } else {
-        log.warn(`定时任务启动失败或跳过: 实例 "${inst.name}"`);
-      }
-
-      return started;
-    });
-
-    scheduleService.start();
-
-    return () => {
-      scheduleService.stop();
-      scheduleService.setTriggerCallback(null);
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * 检查当前控制器是否需要管理员权限
@@ -1602,18 +1578,6 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
       <div className="flex items-center gap-2 relative">
         {currentPage === 'main' && <BuiltinSkinCompanion />}
         {/* 定时执行按钮和状态气泡 */}
-        <ScheduleButton
-          enabledCount={instance?.schedulePolicies?.filter((p) => p.enabled).length || 0}
-          scheduleExecution={instance ? scheduleExecutions[instance.id] : null}
-          showPanel={showSchedulePanel}
-          onToggle={() => setShowSchedulePanel(!showSchedulePanel)}
-        />
-
-        {/* 定时执行面板 */}
-        {showSchedulePanel && instance && (
-          <SchedulePanel instanceId={instance.id} onClose={() => setShowSchedulePanel(false)} />
-        )}
-
         {/* 权限提示弹窗 */}
         <PermissionModal
           isOpen={showPermissionModal}

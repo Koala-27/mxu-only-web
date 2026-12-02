@@ -41,6 +41,7 @@ import { isConfigRevisionError, type ConfigChangedEvent } from '@/utils/configSy
 import { clearIconDataUrlCache, loadIconAsDataUrl } from '@/services/contentResolver';
 import * as wsService from '@/services/wsService';
 import { initTelemetry } from '@/services/telemetryService';
+import { startScheduleExecutor } from '@/services/globalScheduleService';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useShallow } from 'zustand/react/shallow';
@@ -1094,6 +1095,10 @@ function AppContent() {
 
   // 监听 state-changed 事件（后端状态变更后通知刷新，包含任务进度更新）
   // Tauri 桌面端通过 Tauri 事件接收，浏览器 WebUI 通过 WebSocket 接收
+  useEffect(() => {
+    if (loadingState === 'success') return startScheduleExecutor();
+  }, [loadingState]);
+
   // 后端是单一真相来源，所有 kind 统一触发 getAllStates + restoreBackendStates
   useEffect(() => {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;

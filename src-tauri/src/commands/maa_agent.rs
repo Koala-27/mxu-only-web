@@ -976,11 +976,13 @@ pub async fn maa_start_tasks(
     pi_envs: Option<HashMap<String, String>>,
     reset_state: Option<bool>,
     controller_info: Option<ControllerInfo>,
+    launch_token: Option<u64>,
 ) -> Result<Vec<i64>, String> {
-    start_tasks_impl(
+    let admission = crate::schedule_runtime::admit_submission(&state, &instance_id, launch_token, true)?;
+    let result = start_tasks_impl(
         app,
         &state,
-        instance_id,
+        instance_id.clone(),
         tasks,
         agent_configs,
         cwd,
@@ -989,7 +991,11 @@ pub async fn maa_start_tasks(
         reset_state.unwrap_or(true),
         controller_info,
     )
-    .await
+    .await;
+    if result.is_ok() {
+        admission.record_generation(&instance_id);
+    }
+    result
 }
 
 /// 停止所有 Agent 的核心实现（Tauri invoke 和 HTTP handler 共享）

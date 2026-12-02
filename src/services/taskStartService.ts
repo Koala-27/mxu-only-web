@@ -6,6 +6,7 @@ export type AutoConnectPhase = 'idle' | 'searching' | 'connecting' | 'loading_re
 export interface TaskStartOptions extends TaskRunFilterOptions {
   /** 定时策略名称（定时执行时传入） */
   schedulePolicyName?: string;
+  launchToken?: number;
   /** 自动连接阶段变化回调（用于 UI 状态更新） */
   onPhaseChange?: (phase: AutoConnectPhase) => void;
 }
@@ -17,6 +18,10 @@ let handler: TaskStartHandler | null = null;
 export const taskStartService = {
   setHandler(fn: TaskStartHandler | null) {
     handler = fn;
+  },
+
+  ready() {
+    return handler !== null;
   },
 
   async start(instance: Instance, options?: TaskStartOptions): Promise<boolean> {

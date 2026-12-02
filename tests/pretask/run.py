@@ -48,6 +48,8 @@ def locked_version(name):
 
 
 system = source("commands/system.rs")
+action_marker = "async fn run_action_impl(" if "async fn run_action_impl(" in system else "pub async fn run_action("
+action = function(system, action_marker).replace("async fn run_action_impl(", "pub async fn run_action(", 1)
 types = source("commands/types.rs")
 field = next(line for line in types.splitlines() if "pub pre_action_stop_requests:" in line)
 control_types = ""
@@ -64,8 +66,10 @@ with tempfile.TemporaryDirectory(prefix="mxu-pretask-regression-") as temp:
         "#[derive(Default)] pub struct MaaState {\n" + field + "\n}", encoding="utf-8"
     )
     (src / "commands.rs").write_text(
-        "\n\n".join(function(system, marker) for marker in (
-            "pub fn set_pre_action_stop(", "pub async fn run_action(", "pub async fn run_pretask_impl("
+        "\n\n".join((
+            function(system, "pub fn set_pre_action_stop("),
+            action,
+            function(system, "pub async fn run_pretask_impl("),
         )), encoding="utf-8"
     )
     (src / "web.rs").write_text(
