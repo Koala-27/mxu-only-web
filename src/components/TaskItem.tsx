@@ -27,7 +27,13 @@ import { TriStateCheckbox, getTaskCheckboxState } from './ui/TriStateCheckbox';
 import { taskStartService } from '@/services/taskStartService';
 import type { MenuItem } from './ContextMenu';
 import type { SelectedTask, CaseItem } from '@/types/interface';
-import { isMxuSpecialTask, getMxuSpecialTask, findMxuOptionByKey } from '@/types/specialTasks';
+import {
+  isMxuSpecialTask,
+  getMxuSpecialTask,
+  findMxuOptionByKey,
+  MXU_AUTO_WEBHOOK_TASK_NAME,
+  MXU_AUTO_WEBHOOK_ACTION_OPTION,
+} from '@/types/specialTasks';
 import { isPretaskName, getPretaskItem, buildPretaskDef } from '@/types/pretasks';
 import { getInterfaceLangKey } from '@/i18n';
 import clsx from 'clsx';
@@ -544,6 +550,9 @@ export function TaskItem({ instanceId, task }: TaskItemProps) {
       : resolveI18nText(taskDef.label, langKey) || taskDef.name
     : '';
   const displayName = task.customName || originalLabel;
+  const webhookOption = task.optionValues[MXU_AUTO_WEBHOOK_ACTION_OPTION];
+  const webhookAction =
+    webhookOption?.type === 'select' && webhookOption.caseName === 'end' ? 'end' : 'start';
   const hasOptions = !!taskDef?.option && taskDef.option.length > 0;
   // 判断是否有描述内容（包括正在加载的情况）
   const hasDescription = !!resolvedDescription.html || resolvedDescription.loading;
@@ -833,6 +842,7 @@ export function TaskItem({ instanceId, task }: TaskItemProps) {
       <div
         ref={setRefs}
         data-skin-slot="task-item"
+        data-task-id={task.id}
         data-task-status={taskRunStatus}
         data-expanded={task.expanded}
         style={style}
@@ -871,6 +881,7 @@ export function TaskItem({ instanceId, task }: TaskItemProps) {
     <div
       ref={setRefs}
       data-skin-slot="task-item"
+      data-task-id={task.id}
       data-task-status={taskRunStatus}
       data-expanded={task.expanded}
       style={style}
@@ -969,6 +980,11 @@ export function TaskItem({ instanceId, task }: TaskItemProps) {
                 >
                   {displayName}
                 </span>
+                {task.taskName === MXU_AUTO_WEBHOOK_TASK_NAME && (
+                  <span className="shrink-0 rounded bg-accent/10 px-1.5 py-0.5 font-mono text-xs text-accent">
+                    {t(`specialTask.autoWebhook.${webhookAction}`)}
+                  </span>
+                )}
                 {task.customName && (
                   <span className="min-w-0 truncate text-xs text-text-muted">
                     ({originalLabel})

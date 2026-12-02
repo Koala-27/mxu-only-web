@@ -339,6 +339,7 @@ function InputField({
           <TextInput
             value={value}
             onChange={onChange}
+            ariaLabel={inputLabel}
             placeholder={inputPlaceholder}
             disabled={disabled}
             hasError={!!validationError}

@@ -500,14 +500,17 @@ const collectOptionOverrides = (
       } else {
         // 字符串值需要 JSON 转义，避免 Windows 路径中的 '\' 破坏 JSON
         const stringVal = inputVal || '';
-        const escapedStringVal = JSON.stringify(stringVal).slice(1, -1);
+        // 保留输入中的字面占位符，避免被后续选项再次替换。
+        const encoded = JSON.stringify(stringVal).replace(/[{}]/g, (brace) =>
+          brace === '{' ? '\\u007b' : '\\u007d',
+        );
         // 优先替换被双引号包裹的完整占位符，保持 JSON 字符串结构正确
         overrideStr = overrideStr.replace(
           new RegExp(`"${escapedPlaceholder}"`, 'g'),
-          JSON.stringify(stringVal),
+          () => encoded,
         );
         // 兜底替换未加引号的占位符（极少数写法）
-        overrideStr = overrideStr.replace(placeholderRegex, escapedStringVal);
+        overrideStr = overrideStr.replace(placeholderRegex, () => encoded.slice(1, -1));
       }
     }
 

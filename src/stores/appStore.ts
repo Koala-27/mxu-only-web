@@ -142,6 +142,13 @@ function persistOptionValues(
   return encryptPasswordOptionValues(optionValues, pi.option, projectName);
 }
 
+function restoreTaskOptionValues(task: SavedTask, pi: ProjectInterface | null) {
+  const specialTask = getMxuSpecialTask(task.taskName);
+  return specialTask
+    ? decryptPasswordOptionValues(task.optionValues, specialTask.optionDefs, pi?.name)
+    : restoreOptionValuesFromConfig(task.optionValues, pi, pi?.name);
+}
+
 function updateSelectedName(
   selectedNames: Record<string, string>,
   instanceId: string,
@@ -734,6 +741,7 @@ export const useAppStore = create<AppState>()(
         enabled?: boolean;
         expanded?: boolean;
         customName?: string;
+        beforeTaskId?: string;
         switchOverrides?: Record<string, boolean>;
       },
     ) => {
@@ -793,9 +801,13 @@ export const useAppStore = create<AppState>()(
       };
 
       set((state) => ({
-        instances: state.instances.map((i) =>
-          i.id === instanceId ? { ...i, selectedTasks: [...i.selectedTasks, newTask] } : i,
-        ),
+        instances: state.instances.map((instance) => {
+          if (instance.id !== instanceId) return instance;
+          const selectedTasks = [...instance.selectedTasks];
+          const index = selectedTasks.findIndex((task) => task.id === taskOptions?.beforeTaskId);
+          selectedTasks.splice(index < 0 ? selectedTasks.length : index, 0, newTask);
+          return { ...instance, selectedTasks };
+        }),
         lastAddedTaskId: newTask.id,
         animatingTaskIds: [...state.animatingTaskIds, newTask.id],
       }));
@@ -1365,7 +1377,7 @@ export const useAppStore = create<AppState>()(
                 customName: t.customName,
                 enabled: t.enabled,
                 enabledByController: t.enabledByController,
-                optionValues: t.optionValues,
+                optionValues: restoreTaskOptionValues(t, pi),
                 expanded: prevExpandedByTask.get(t.id) ?? t.expanded ?? false,
                 collapsedOptions: prevCollapsedByTask.get(t.id) ?? t.collapsedOptions,
               };
@@ -1595,14 +1607,7 @@ export const useAppStore = create<AppState>()(
         },
         recentlyClosed: (config.recentlyClosed || []).map((rc) => ({
           ...rc,
-          tasks: rc.tasks.map((t) =>
-            isMxuSpecialTask(t.taskName)
-              ? t
-              : {
-                  ...t,
-                  optionValues: restoreOptionValuesFromConfig(t.optionValues, pi, pi?.name),
-                },
-          ),
+          tasks: rc.tasks.map((t) => ({ ...t, optionValues: restoreTaskOptionValues(t, pi) })),
         })),
         // 记录新增任务，并在有新增时自动展开添加任务面板
         newTaskNames: detectedNewTaskNames,
@@ -2160,7 +2165,7 @@ export const useAppStore = create<AppState>()(
           customName: t.customName,
           enabled: t.enabled,
           enabledByController: t.enabledByController ? { ...t.enabledByController } : undefined,
-          optionValues: restoreOptionValuesFromConfig(t.optionValues, pi, pi?.name),
+          optionValues: restoreTaskOptionValues(t, pi),
           expanded: t.expanded ?? false,
           collapsedOptions: t.collapsedOptions ? { ...t.collapsedOptions } : undefined,
         })),
@@ -2416,7 +2421,10 @@ setLogSecretProvider(() => {
     ...collectPasswordPlaintexts(state.globalOptionValues, options),
     ...state.instances.flatMap((instance) =>
       instance.selectedTasks.flatMap((task) =>
-        collectPasswordPlaintexts(task.optionValues, options),
+        collectPasswordPlaintexts(
+          task.optionValues,
+          getMxuSpecialTask(task.taskName)?.optionDefs ?? options,
+        ),
       ),
     ),
   ];
@@ -2430,10 +2438,15 @@ function generateConfig(): MxuConfig {
   const pi = state.projectInterface;
   const projectName = pi?.name;
   const persistTasks = (tasks: SavedTask[]): SavedTask[] =>
-    tasks.map((t) => ({
-      ...t,
-      optionValues: persistOptionValues(t.optionValues, pi, projectName),
-    }));
+    tasks.map((task) => {
+      const specialTask = getMxuSpecialTask(task.taskName);
+      return {
+        ...task,
+        optionValues: specialTask
+          ? encryptPasswordOptionValues(task.optionValues, specialTask.optionDefs, projectName)
+          : persistOptionValues(task.optionValues, pi, projectName),
+      };
+    });
   return {
     version: '1.0',
     instances: state.instances.map((inst) => ({

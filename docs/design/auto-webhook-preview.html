@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>Auto Webhook · MXU 界面原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: #f2f5f9;
+      --surface: #fff;
+      --hover: #f4f7fb;
+      --ink: #172438;
+      --muted: #53637a;
+      --border: #dce4ee;
+      --blue: #254fb8;
+      --blue-soft: #edf3ff;
+      --green: #14604f;
+      --green-soft: #e8f5ef;
+      --purple: #64459e;
+      --purple-soft: #f1edfa;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      font-size: 14px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--background); }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .topbar { color: #f5f8ff; background: #162438; }
+    .topbar-inner { max-width: 1180px; min-height: 60px; margin: auto; padding: 0 28px; display: flex; align-items: center; gap: 15px; }
+    .brand { font-weight: 750; font-size: 19px; letter-spacing: .07em; }
+    .topbar-title { color: #cbd8ed; border-left: 1px solid #4a596c; padding-left: 15px; }
+    .preview-label { margin-left: auto; font-size: 12px; color: #d1dded; }
+    main { max-width: 1180px; margin: auto; padding: 28px; }
+    .heading { display: flex; justify-content: space-between; align-items: end; gap: 14px; margin-bottom: 17px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 28px; line-height: 1.25; letter-spacing: -.03em; }
+    h2 { font-size: 17px; line-height: 1.4; }
+    .subtitle { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .button { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); padding: 8px 12px; font-weight: 600; white-space: nowrap; }
+    .button:hover { background: var(--hover); }
+    .button.primary { background: var(--blue); color: white; border-color: var(--blue); }
+    .button.primary:hover { background: #1b3c91; }
+    .workspace { display: grid; grid-template-columns: minmax(350px, 1.3fr) minmax(340px, 1fr); align-items: start; gap: 16px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; box-shadow: 0 1px 3px #1d36550a; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 17px; border-bottom: 1px solid var(--border); }
+    .panel-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .tasks { padding: 6px 12px; }
+    .row { min-height: 44px; border: 1px solid var(--border); border-radius: 8px; display: flex; align-items: center; gap: 10px; padding: 5px 10px; }
+    .row.active { border-color: #8ca7e3; background: var(--blue-soft); }
+    .row input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--blue); }
+    .inspect { min-width: 0; flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .inspect { text-align: left; color: inherit; border: 0; padding: 4px 0; background: transparent; }
+    .inspect:hover .row-name { color: var(--blue); }
+    .row-name { font-weight: 650; }
+    .row-detail { color: var(--muted); font-size: 12px; }
+    .webhook-name { display: flex; align-items: center; gap: 8px; }
+    .action { padding: 3px 7px; border-radius: 5px; font: 650 12px Consolas, monospace; }
+    .action.start { color: var(--green); background: var(--green-soft); }
+    .action.end { color: var(--purple); background: var(--purple-soft); }
+    .slot { min-height: 24px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; color: var(--muted); background: transparent; font-size: 12px; border-radius: 6px; }
+    .slot::before, .slot::after { content: ""; flex: 1; border-top: 1px dashed var(--border); }
+    .slot span { font-weight: 700; }
+    .slot:hover, .slot.active { color: var(--blue); background: var(--blue-soft); }
+    .slot:hover::before, .slot:hover::after, .slot.active::before, .slot.active::after { border-color: #adbee6; }
+    .editor { position: sticky; top: 16px; }
+    .editor .panel-head { align-items: start; }
+    .editor .subtitle { margin-top: 3px; }
+    .editor-empty { padding: 20px 17px; color: var(--muted); line-height: 1.6; }
+    form { padding: 15px 17px 17px; display: grid; gap: 13px; }
+    .field { display: grid; gap: 6px; min-width: 0; }
+    .field label { font-weight: 650; }
+    input:not([type=checkbox]), select { width: 100%; min-height: 37px; border: 1px solid #bfcbdc; border-radius: 7px; padding: 7px 9px; color: var(--ink); background: var(--surface); }
+    input::placeholder { color: #64748b; }
+    .token-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+    .hint { color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .limits { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .behavior { display: flex; gap: 8px; align-items: start; background: var(--hover); border-radius: 8px; padding: 10px; }
+    .behavior input { margin: 3px 0 0; width: 15px; height: 15px; flex: none; accent-color: var(--blue); }
+    .behavior label { font-weight: 650; display: block; margin-bottom: 3px; }
+    .form-actions { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .right-actions { display: flex; gap: 7px; margin-left: auto; }
+    .danger { color: #a32e40; }
+    .sequence { border-top: 1px solid var(--border); padding: 12px 17px 14px; display: grid; gap: 8px; }
+    .sequence-label { font-size: 12px; font-weight: 650; }
+    .sequence-items { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .step { background: var(--hover); color: var(--ink); padding: 3px 6px; border-radius: 5px; font-size: 12px; }
+    .arrow { color: var(--muted); }
+    .footer { margin-top: 14px; display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+    #feedback { color: var(--green); font-weight: 600; }
+    @media (max-width: 800px) {
+      main { padding: 20px 14px; }
+      .topbar-inner { padding: 0 14px; }
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+      .editor { position: static; }
+    }
+    @media (max-width: 450px) {
+      .heading { align-items: start; flex-direction: column; }
+      .inspect .row-detail { display: none; }
+      .topbar-title { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand">MXU</span>
+      <span class="topbar-title">MaaEnd 任务</span>
+      <span class="preview-label">界面原型</span>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <div>
+        <h1>日常任务</h1>
+        <p class="subtitle">点击两项任务之间的「插入」，在该位置添加 Auto Webhook。</p>
+      </div>
+      <button type="button" class="button primary" id="append">＋ 添加 Auto Webhook</button>
+    </div>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="list-title">
+        <header class="panel-head">
+          <h2 id="list-title">任务列表</h2>
+          <span class="panel-meta" id="counts"></span>
+        </header>
+        <div class="tasks" id="tasks"></div>
+        <div class="sequence">
+          <p class="sequence-label">执行顺序</p>
+          <div class="sequence-items" id="sequence" aria-live="polite"></div>
+        </div>
+      </section>
+      <section class="panel editor" id="editor" aria-labelledby="editor-title">
+        <header class="panel-head">
+          <div>
+            <h2 id="editor-title">Auto Webhook</h2>
+            <p class="subtitle" id="position">任务配置</p>
+          </div>
+          <span class="action" id="action-badge" hidden></span>
+        </header>
+        <p class="editor-empty" id="editor-empty" hidden>选择列表中的 Auto Webhook 编辑，或点击「插入」添加。</p>
+        <form id="settings">
+          <div class="field">
+            <label for="action">动作</label>
+            <select id="action" name="action">
+              <option value="start">start</option>
+              <option value="end">end</option>
+            </select>
+            <p class="hint">每个 Auto Webhook 按列表中的位置独立发送所选动作。</p>
+          </div>
+          <div class="field">
+            <label for="url">WebhookUrl</label>
+            <input id="url" name="url" type="url" required placeholder="https://example.com/webhook/maaend">
+          </div>
+          <div class="field">
+            <label for="token">WebhookToken</label>
+            <div class="token-field">
+              <input id="token" name="token" type="password" autocomplete="off" placeholder="输入 Webhook Token">
+              <button type="button" class="button" id="token-toggle" aria-controls="token" aria-pressed="false">显示</button>
+            </div>
+          </div>
+          <div class="limits">
+            <div class="field">
+              <label for="timeout">单次请求超时（秒）</label>
+              <input id="timeout" name="timeout" type="number" min="1" max="120" required aria-describedby="limits-hint">
+            </div>
+            <div class="field">
+              <label for="attempts">最大尝试次数</label>
+              <input id="attempts" name="attempts" type="number" min="1" max="10" required aria-describedby="limits-hint">
+            </div>
+          </div>
+          <p class="hint" id="limits-hint">超时 1–120 秒，最多尝试 1–10 次（含首次请求）。</p>
+          <div class="behavior">
+            <input id="continue" name="continue" type="checkbox" aria-describedby="failure-hint">
+            <div>
+              <label for="continue">失败或未获确认后继续</label>
+              <p class="hint" id="failure-hint"></p>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="button danger" id="remove">移除此任务</button>
+            <div class="right-actions">
+              <button type="button" class="button" id="cancel">取消</button>
+              <button type="submit" class="button primary" id="save">保存</button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>
+    <footer class="footer">
+      <p class="hint">原型仅在当前页面演示配置与排序，无网络请求。</p>
+      <p class="hint" id="feedback" role="status"></p>
+    </footer>
+  </main>
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const form = byId('settings');
+    const taskList = byId('tasks');
+    const actionInput = byId('action');
+    const urlInput = byId('url');
+    const tokenInput = byId('token');
+    const timeoutInput = byId('timeout');
+    const attemptsInput = byId('attempts');
+    const continueInput = byId('continue');
+    const exampleUrl = 'https://example.com/webhook/maaend';
+    const normalTask = (name) => ({ id: name, name, enabled: true });
+    const webhookTask = (id, action = 'start', url = '', token = '') => ({
+      id, name: 'Auto Webhook', action, url, token, timeout: 15, attempts: 3,
+      continueOnFailure: false, enabled: true,
+    });
+    const tasks = [
+      normalTask('A'), normalTask('B'), webhookTask('start-demo', 'start', exampleUrl, 'demo-token'),
+      normalTask('C'), normalTask('D'), normalTask('E'), normalTask('F'),
+      webhookTask('end-demo', 'end', exampleUrl, 'demo-token'), normalTask('G'),
+    ];
+    let selectedId = 'start-demo';
+    let insertionIndex = null;
+    let nextId = 1;
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function taskName(task) {
+      return task.action ? 'Auto Webhook ' + task.action : '任务 ' + task.name;
+    }
+
+    function insertionLabel(index) {
+      if (index === 0) return taskName(tasks[0]) + '前';
+      if (index === tasks.length) return taskName(tasks[index - 1]) + '后';
+      return taskName(tasks[index - 1]) + '与' + taskName(tasks[index]) + '之间';
+    }
+
+    function edit(task) {
+      selectedId = task.id;
+      insertionIndex = null;
+      byId('position').textContent = '已添加的独立任务';
+      byId('remove').hidden = false;
+      byId('save').textContent = '保存';
+      loadForm(task);
+      render();
+    }
+
+    function insert(index) {
+      selectedId = null;
+      insertionIndex = index;
+      byId('position').textContent = '插入到' + insertionLabel(index);
+      byId('remove').hidden = true;
+      byId('save').textContent = '插入任务';
+      loadForm(webhookTask(null));
+      render();
+      actionInput.focus();
+    }
+
+    function loadForm(task) {
+      form.hidden = false;
+      byId('editor-empty').hidden = true;
+      actionInput.value = task.action;
+      urlInput.value = task.url;
+      urlInput.setCustomValidity('');
+      tokenInput.value = task.token;
+      timeoutInput.value = task.timeout;
+      attemptsInput.value = task.attempts;
+      continueInput.checked = task.continueOnFailure;
+      setTokenVisibility(false);
+      refreshBehavior();
+    }
+
+    function setTokenVisibility(visible) {
+      tokenInput.type = visible ? 'text' : 'password';
+      const toggle = byId('token-toggle');
+      toggle.textContent = visible ? '隐藏' : '显示';
+      toggle.setAttribute('aria-pressed', String(visible));
+    }
+
+    function refreshBehavior() {
+      const badge = byId('action-badge');
+      badge.className = 'action ' + actionInput.value;
+      badge.textContent = actionInput.value;
+      badge.hidden = false;
+      byId('failure-hint').textContent = continueInput.checked
+        ? '达到最大尝试次数后，继续执行列表中的下一项。'
+        : '达到最大尝试次数后，停止本次执行。';
+    }
+
+    function rowFor(task) {
+      const row = element('div', 'row' + (selectedId === task.id ? ' active' : ''));
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = task.enabled;
+      checkbox.setAttribute('aria-label', '启用' + taskName(task));
+      checkbox.addEventListener('change', () => {
+        task.enabled = checkbox.checked;
+        renderSequence();
+      });
+      row.append(checkbox);
+      if (task.action) {
+        const button = element('button', 'inspect');
+        button.type = 'button';
+        button.setAttribute('aria-label', '编辑 ' + taskName(task));
+        button.setAttribute('aria-pressed', String(selectedId === task.id));
+        button.dataset.taskId = task.id;
+        const label = element('span', 'webhook-name');
+        label.append(element('span', 'row-name', task.name), element('span', 'action ' + task.action, task.action));
+        button.append(label, element('span', 'row-detail', task.timeout + ' 秒 / ' + task.attempts + ' 次  ›'));
+        button.addEventListener('click', () => {
+          edit(task);
+          actionInput.focus();
+        });
+        row.append(button);
+      } else {
+        row.append(element('span', 'row-name', taskName(task)));
+      }
+      return row;
+    }
+
+    function renderSequence() {
+      const enabled = tasks.filter((task) => task.enabled);
+      byId('counts').textContent = enabled.length + ' / ' + tasks.length + ' 项已启用';
+      const sequence = byId('sequence');
+      sequence.replaceChildren();
+      for (const [index, task] of enabled.entries()) {
+        if (index > 0) sequence.append(element('span', 'arrow', '→'));
+        sequence.append(element('span', task.action ? 'action ' + task.action : 'step', task.action || task.name));
+      }
+      if (enabled.length === 0) sequence.append(element('span', 'hint', '没有已启用的任务'));
+    }
+
+    function render() {
+      taskList.replaceChildren();
+      for (let index = 0; index <= tasks.length; index++) {
+        const slot = element('button', 'slot' + (insertionIndex === index ? ' active' : ''));
+        slot.type = 'button';
+        slot.append(element('span', '', '＋'), document.createTextNode('插入'));
+        slot.setAttribute('aria-label', '在' + insertionLabel(index) + '插入 Auto Webhook');
+        slot.addEventListener('click', () => insert(index));
+        taskList.append(slot);
+        if (index < tasks.length) taskList.append(rowFor(tasks[index]));
+      }
+      renderSequence();
+    }
+
+    function clearEditor() {
+      selectedId = null;
+      insertionIndex = null;
+      form.reset();
+      form.hidden = true;
+      byId('editor-empty').hidden = false;
+      byId('action-badge').hidden = true;
+      byId('position').textContent = '任务配置';
+      render();
+      byId('append').focus();
+    }
+
+    byId('append').addEventListener('click', () => insert(tasks.length));
+    byId('cancel').addEventListener('click', clearEditor);
+    byId('token-toggle').addEventListener('click', () => setTokenVisibility(tokenInput.type === 'password'));
+    actionInput.addEventListener('change', refreshBehavior);
+    continueInput.addEventListener('change', refreshBehavior);
+    urlInput.addEventListener('input', () => urlInput.setCustomValidity(''));
+    byId('remove').addEventListener('click', () => {
+      const index = tasks.findIndex((task) => task.id === selectedId);
+      if (index === -1) return;
+      const [removed] = tasks.splice(index, 1);
+      byId('feedback').textContent = '已移除 ' + taskName(removed);
+      clearEditor();
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const url = new URL(urlInput.value);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+        urlInput.setCustomValidity('请输入 HTTP 或 HTTPS 地址，将凭据填写在 WebhookToken 中。');
+        urlInput.reportValidity();
+        return;
+      }
+      const adding = insertionIndex !== null;
+      const task = adding ? webhookTask('hook-' + nextId++) : tasks.find((item) => item.id === selectedId);
+      Object.assign(task, {
+        action: actionInput.value,
+        url: urlInput.value,
+        token: tokenInput.value,
+        timeout: timeoutInput.valueAsNumber,
+        attempts: attemptsInput.valueAsNumber,
+        continueOnFailure: continueInput.checked,
+      });
+      if (adding) tasks.splice(insertionIndex, 0, task);
+      byId('feedback').textContent = (adding ? '已插入 ' : '已保存 ') + taskName(task);
+      edit(task);
+      taskList.querySelector('[data-task-id="' + task.id + '"]').focus();
+    });
+
+    edit(tasks[2]);
+  </script>
+</body>
+</html>

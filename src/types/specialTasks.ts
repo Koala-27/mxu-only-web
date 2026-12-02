@@ -23,6 +23,7 @@ const MXU_INPUT_UI: Record<string, Record<string, MxuInputUi>> = {
     args: { placeholderKey: 'specialTask.launch.argsPlaceholder' },
   },
   __MXU_WEBHOOK_OPTION__: { url: { placeholderKey: 'specialTask.webhook.urlPlaceholder' } },
+  __MXU_AUTO_WEBHOOK_OPTION__: { url: { placeholderKey: 'specialTask.webhook.urlPlaceholder' } },
   __MXU_NOTIFY_OPTION__: {
     title: { placeholderKey: 'specialTask.notify.titlePlaceholder' },
     body: { placeholderKey: 'specialTask.notify.bodyPlaceholder' },
@@ -83,6 +84,9 @@ export const MXU_LAUNCH_ACTION = 'MXU_LAUNCH_ACTION';
 export const MXU_WEBHOOK_TASK_NAME = '__MXU_WEBHOOK__';
 export const MXU_WEBHOOK_ENTRY = 'MXU_WEBHOOK';
 export const MXU_WEBHOOK_ACTION = 'MXU_WEBHOOK_ACTION';
+export const MXU_AUTO_WEBHOOK_TASK_NAME = '__MXU_AUTO_WEBHOOK__';
+export const MXU_AUTO_WEBHOOK_ACTION_OPTION = '__MXU_AUTO_WEBHOOK_ACTION__';
+const MXU_AUTO_WEBHOOK_ENTRY = 'MXU_AUTO_WEBHOOK';
 
 // MXU_NOTIFY 特殊任务常量
 export const MXU_NOTIFY_TASK_NAME = '__MXU_NOTIFY__';
@@ -327,7 +331,7 @@ const MXU_WEBHOOK_TASK_DEF_INTERNAL: TaskItem = {
   name: MXU_WEBHOOK_TASK_NAME,
   label: 'specialTask.webhook.label',
   entry: MXU_WEBHOOK_ENTRY,
-  option: ['__MXU_WEBHOOK_OPTION__'],
+  option: ['__MXU_WEBHOOK_OPTION__', '__MXU_WEBHOOK_METHOD__', '__MXU_WEBHOOK_CONTINUE__'],
   pipeline_override: {
     [MXU_WEBHOOK_ENTRY]: {
       action: 'Custom',
@@ -337,7 +341,58 @@ const MXU_WEBHOOK_TASK_DEF_INTERNAL: TaskItem = {
   },
 };
 
-// MXU_WEBHOOK 输入选项定义（URL）
+const MXU_WEBHOOK_METHOD: SelectOption = {
+  type: 'select',
+  label: 'specialTask.webhook.methodLabel',
+  cases: ['GET', 'POST'].map((method) => ({
+    name: method,
+    pipeline_override: { [MXU_WEBHOOK_ENTRY]: { custom_action_param: { method } } },
+  })),
+  default_case: 'GET',
+};
+
+const webhookContinueOption = (entry: string): SwitchOption => ({
+  type: 'switch',
+  label: 'specialTask.webhook.continueOnError',
+  cases: [
+    {
+      name: 'Yes',
+      pipeline_override: {
+        [entry]: { custom_action_param: { continue_on_error: true } },
+      },
+    },
+    {
+      name: 'No',
+      pipeline_override: {
+        [entry]: { custom_action_param: { continue_on_error: false } },
+      },
+    },
+  ],
+  default_case: 'No',
+});
+
+const webhookLimitInputs = (attempts: string): InputOption['inputs'] => [
+  {
+    name: 'timeout_seconds',
+    label: 'specialTask.webhook.timeoutSecondsLabel',
+    default: '15',
+    pipeline_type: 'int',
+    verify: '^(?:[1-9]\\d?|1[01]\\d|120)$',
+  },
+  {
+    name: 'max_attempts',
+    label: 'specialTask.webhook.maxAttemptsLabel',
+    default: attempts,
+    pipeline_type: 'int',
+    verify: '^(?:[1-9]|10)$',
+  },
+];
+
+const webhookLimitParams = {
+  timeout_seconds: '{timeout_seconds}',
+  max_attempts: '{max_attempts}',
+};
+
 const MXU_WEBHOOK_OPTION_DEF_INTERNAL: InputOption = {
   type: 'input',
   label: 'specialTask.webhook.optionLabel',
@@ -348,12 +403,84 @@ const MXU_WEBHOOK_OPTION_DEF_INTERNAL: InputOption = {
       default: '',
       pipeline_type: 'string',
     },
+    {
+      name: 'headers',
+      label: 'specialTask.webhook.headersLabel',
+      default: '',
+      pipeline_type: 'string',
+      password: true,
+    },
+    {
+      name: 'body',
+      label: 'specialTask.webhook.bodyLabel',
+      default: '',
+      pipeline_type: 'string',
+    },
+    ...webhookLimitInputs('1'),
   ],
   pipeline_override: {
     [MXU_WEBHOOK_ENTRY]: {
       custom_action_param: {
         url: '{url}',
+        headers: '{headers}',
+        body: '{body}',
+        ...webhookLimitParams,
       },
+    },
+  },
+};
+
+const MXU_AUTO_WEBHOOK_TASK: TaskItem = {
+  name: MXU_AUTO_WEBHOOK_TASK_NAME,
+  label: 'specialTask.autoWebhook.label',
+  entry: MXU_AUTO_WEBHOOK_ENTRY,
+  option: [
+    MXU_AUTO_WEBHOOK_ACTION_OPTION,
+    '__MXU_AUTO_WEBHOOK_OPTION__',
+    '__MXU_AUTO_WEBHOOK_CONTINUE__',
+  ],
+  pipeline_override: {
+    [MXU_AUTO_WEBHOOK_ENTRY]: {
+      action: 'Custom',
+      custom_action: 'MXU_AUTO_WEBHOOK_ACTION',
+      target: MXU_NON_VISUAL_CUSTOM_TARGET,
+    },
+  },
+};
+
+const MXU_AUTO_WEBHOOK_ACTION_SELECT: SelectOption = {
+  type: 'select',
+  label: 'specialTask.autoWebhook.actionLabel',
+  description: 'specialTask.autoWebhook.description',
+  cases: (['start', 'end'] as const).map((action) => ({
+    name: action,
+    label: `specialTask.autoWebhook.${action}`,
+    pipeline_override: { [MXU_AUTO_WEBHOOK_ENTRY]: { custom_action_param: { action } } },
+  })),
+  default_case: 'start',
+};
+
+const MXU_AUTO_WEBHOOK_INPUT: InputOption = {
+  type: 'input',
+  inputs: [
+    {
+      name: 'url',
+      label: 'specialTask.autoWebhook.urlLabel',
+      default: '',
+      pipeline_type: 'string',
+    },
+    {
+      name: 'token',
+      label: 'specialTask.autoWebhook.tokenLabel',
+      default: '',
+      pipeline_type: 'string',
+      password: true,
+    },
+    ...webhookLimitInputs('3'),
+  ],
+  pipeline_override: {
+    [MXU_AUTO_WEBHOOK_ENTRY]: {
+      custom_action_param: { url: '{url}', token: '{token}', ...webhookLimitParams },
     },
   },
 };
@@ -654,6 +781,24 @@ export const MXU_SPECIAL_TASKS: Record<string, MxuSpecialTaskDefinition> = {
     taskDef: MXU_WEBHOOK_TASK_DEF_INTERNAL,
     optionDefs: {
       __MXU_WEBHOOK_OPTION__: MXU_WEBHOOK_OPTION_DEF_INTERNAL,
+      __MXU_WEBHOOK_METHOD__: MXU_WEBHOOK_METHOD,
+      __MXU_WEBHOOK_CONTINUE__: webhookContinueOption(MXU_WEBHOOK_ENTRY),
+    },
+    iconName: 'Bell',
+    iconColorClass: 'text-accent/80',
+  },
+  [MXU_AUTO_WEBHOOK_TASK_NAME]: {
+    taskName: MXU_AUTO_WEBHOOK_TASK_NAME,
+    entry: MXU_AUTO_WEBHOOK_ENTRY,
+    taskDef: MXU_AUTO_WEBHOOK_TASK,
+    optionDefs: {
+      [MXU_AUTO_WEBHOOK_ACTION_OPTION]: MXU_AUTO_WEBHOOK_ACTION_SELECT,
+      __MXU_AUTO_WEBHOOK_OPTION__: MXU_AUTO_WEBHOOK_INPUT,
+      __MXU_AUTO_WEBHOOK_CONTINUE__: {
+        ...webhookContinueOption(MXU_AUTO_WEBHOOK_ENTRY),
+        label: 'specialTask.autoWebhook.continueOnError',
+        description: 'specialTask.autoWebhook.failureDescription',
+      },
     },
     iconName: 'Bell',
     iconColorClass: 'text-accent/80',

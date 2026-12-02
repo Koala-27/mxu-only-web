@@ -113,6 +113,94 @@ test('checkbox 子选项按 case 定义顺序递归生成覆盖，并跳过不�
   );
 });
 
+test('Webhook 合并请求参数并保留请求头与请求体中的字面文本', () => {
+  const body = '{"message":"$& {timeout_seconds} {body}"}';
+  const headers = '{"X-Example":"{body}"}';
+  const task = {
+    id: 'hook',
+    taskName: '__MXU_WEBHOOK__',
+    enabled: true,
+    expanded: true,
+    optionValues: {
+      __MXU_WEBHOOK_OPTION__: {
+        type: 'input' as const,
+        values: {
+          url: 'http://127.0.0.1/webhook',
+          headers,
+          body,
+          timeout_seconds: '20',
+          max_attempts: '4',
+        },
+      },
+      __MXU_WEBHOOK_METHOD__: { type: 'select' as const, caseName: 'POST' },
+      __MXU_WEBHOOK_CONTINUE__: { type: 'switch' as const, value: true },
+    },
+  };
+  const [overrides] = JSON.parse(pipeline.generateTaskPipelineOverride(task, null));
+  assert.deepEqual(overrides.MXU_WEBHOOK.custom_action_param, {
+    method: 'POST',
+    url: 'http://127.0.0.1/webhook',
+    headers,
+    body,
+    timeout_seconds: 20,
+    max_attempts: 4,
+    continue_on_error: true,
+  });
+});
+
+test('Auto Webhook 可以插入队列并各自生成 start 和 end 参数', () => {
+  const app = store.useAppStore.getState();
+  app.setProjectInterface({ ...project(), pretask: [] });
+  const id = app.createInstance();
+  const originalTask = '__MXU_SLEEP__';
+  const autoTask = '__MXU_AUTO_WEBHOOK__';
+  const first = app.addMxuSpecialTask(id, originalTask);
+  const second = app.addMxuSpecialTask(id, originalTask);
+  const third = app.addMxuSpecialTask(id, originalTask);
+  const url = 'http://127.0.0.1/webhook';
+  const token = 'auto-webhook-fixture-token';
+  const start = app.addMxuSpecialTask(id, autoTask, { url, token }, { beforeTaskId: second });
+  const end = app.addMxuSpecialTask(
+    id,
+    autoTask,
+    { url, token, timeout_seconds: '25', max_attempts: '4' },
+    { beforeTaskId: third, switchOverrides: { __MXU_AUTO_WEBHOOK_CONTINUE__: true } },
+  );
+  app.setTaskOptionValue(id, end, '__MXU_AUTO_WEBHOOK_ACTION__', {
+    type: 'select',
+    caseName: 'end',
+  });
+  const tasks = () => store.useAppStore.getState().instances[0].selectedTasks;
+  const params = (taskId: string) => {
+    const task = tasks().find((item) => item.id === taskId)!;
+    const [node] = JSON.parse(pipeline.generateTaskPipelineOverride(task, null));
+    assert.equal(node.MXU_AUTO_WEBHOOK.custom_action, 'MXU_AUTO_WEBHOOK_ACTION');
+    return node.MXU_AUTO_WEBHOOK.custom_action_param;
+  };
+  assert.deepEqual(tasks().map((task) => task.id), [first, start, second, end, third]);
+  assert.deepEqual(params(start), {
+    action: 'start', url, token, timeout_seconds: 15, max_attempts: 3, continue_on_error: false,
+  });
+  app.removeTaskFromInstance(id, start);
+  assert.deepEqual(params(end), {
+    action: 'end', url, token, timeout_seconds: 25, max_attempts: 4, continue_on_error: true,
+  });
+  assert.equal(secrets.redactLogText(token), '******');
+  const snapshot = store.captureConfigForDraft()!;
+  assert.ok(!JSON.stringify(snapshot).includes(token));
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { documentElement: { classList: { toggle() {} }, style: { setProperty() {} } } },
+  });
+  try {
+    app.importConfig(snapshot);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'document');
+  }
+  assert.equal(params(end).token, token);
+  assert.deepEqual(tasks().map((task) => task.id), [first, second, end, third]);
+});
+
 test('共享桌面和 Linux 控制器构建保留 PI 缩放，Gamepad 保留型号与截图方法', () => {
   for (const type of ['Win32', 'MacOS', 'Gamepad'] as const) {
     const config = controllers.buildDesktopWindowControllerConfig(

@@ -1,6 +1,7 @@
 import type { SavedTask } from '@/types/config';
 import type { ActionConfig, Instance, OptionDefinition, OptionValue } from '@/types/interface';
 import { encryptPasswordOptionValues } from '@/utils/passwordOptionValues';
+import { getMxuSpecialTask } from '@/types/specialTasks';
 import { isTauri } from '@/utils/paths';
 import { cacheTaskEnabledForController } from '@/utils/taskControllerCache';
 import { toast } from 'sonner';
@@ -276,9 +277,11 @@ export async function buildTabConfigExportText(
         instance.controllerName,
         t.enabled,
       ),
-      optionValues: allOptions
-        ? encryptPasswordOptionValues(t.optionValues, allOptions, projectName)
-        : t.optionValues,
+      optionValues: encryptPasswordOptionValues(
+        t.optionValues,
+        getMxuSpecialTask(t.taskName)?.optionDefs ?? allOptions ?? {},
+        projectName,
+      ),
     })),
     preActions: instance.preActions,
   };

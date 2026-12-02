@@ -313,58 +313,32 @@ fn mxu_launch_action_fn(
 
 /// MXU_WEBHOOK 动作名称常量
 const MXU_WEBHOOK_ACTION: &str = "MXU_WEBHOOK_ACTION";
+const MXU_AUTO_WEBHOOK_ACTION: &str = "MXU_AUTO_WEBHOOK_ACTION";
 
-/// MXU_WEBHOOK custom action 回调函数
-/// 从 custom_action_param 中读取 url，执行 HTTP GET 请求
 fn mxu_webhook_action_fn(
     _ctx: &maa_framework::context::Context,
     args: &maa_framework::custom::ActionArgs,
 ) -> bool {
-    let param_str = args.param;
-    info!("[MXU_WEBHOOK] Received param: {}", param_str);
-
-    let json: serde_json::Value = match serde_json::from_str(param_str) {
-        Ok(v) => v,
-        Err(e) => {
-            warn!("[MXU_WEBHOOK] Failed to parse param JSON: {}", e);
-            return false;
+    match crate::webhook::send_custom(args.param) {
+        Ok(()) => true,
+        Err(error) => {
+            warn!("[MXU_WEBHOOK] {error}");
+            false
         }
-    };
+    }
+}
 
-    let url = match json.get("url").and_then(|v| v.as_str()) {
-        Some(u) if !u.trim().is_empty() => u.to_string(),
-        _ => {
-            warn!("[MXU_WEBHOOK] Missing or empty 'url' parameter");
-            return false;
-        }
-    };
-
-    info!("[MXU_WEBHOOK] Sending GET request to: {}", url);
-
-    let client = match reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            log::error!("[MXU_WEBHOOK] Failed to build HTTP client: {}", e);
-            return false;
-        }
-    };
-
-    match client.get(&url).send() {
-        Ok(resp) => {
-            let status = resp.status();
-            info!("[MXU_WEBHOOK] Response status: {}", status);
-            if status.is_success() {
-                true
-            } else {
-                warn!("[MXU_WEBHOOK] Non-success status code: {}", status);
-                true // 仍然返回成功，只要请求发出去了
+fn mxu_auto_webhook_action_fn(
+    ctx: &maa_framework::context::Context,
+    args: &maa_framework::custom::ActionArgs,
+) -> bool {
+    match crate::webhook::send_auto(args.param, || is_tasker_stopping(ctx)) {
+        Ok(()) => true,
+        Err(error) => {
+            warn!("[MXU_AUTO_WEBHOOK] {error}");
+            if !is_tasker_stopping(ctx) && !request_tasker_stop(ctx) {
+                warn!("[MXU_AUTO_WEBHOOK] TaskerPostStop could not enqueue a stop");
             }
-        }
-        Err(e) => {
-            log::error!("[MXU_WEBHOOK] Request failed: {}", e);
             false
         }
     }
@@ -1077,6 +1051,7 @@ pub fn register_all_mxu_actions(
     reg_action!(MXU_WAITUNTIL_ACTION, mxu_waituntil_action_fn);
     reg_action!(MXU_LAUNCH_ACTION, mxu_launch_action_fn);
     reg_action!(MXU_WEBHOOK_ACTION, mxu_webhook_action_fn);
+    reg_action!(MXU_AUTO_WEBHOOK_ACTION, mxu_auto_webhook_action_fn);
     let notify_app_handle = app_handle.clone();
     let notify_action = move |ctx: &maa_framework::context::Context,
                               args: &maa_framework::custom::ActionArgs| {

@@ -70,6 +70,7 @@ export function SwitchField({ label, hint, value, onChange, disabled }: SwitchFi
 interface TextInputProps {
   value: string;
   onChange: (value: string) => void;
+  ariaLabel?: string;
   placeholder?: string;
   disabled?: boolean;
   hasError?: boolean;
@@ -108,6 +109,7 @@ const PIPELINE_HOTKEY_KEY_NAMES: Record<string, string> = {
 export function TextInput({
   value,
   onChange,
+  ariaLabel,
   placeholder,
   disabled,
   hasError,
@@ -120,6 +122,7 @@ export function TextInput({
   return (
     <input
       type={type}
+      aria-label={ariaLabel}
       autoComplete={type === 'password' ? 'off' : undefined}
       value={value}
       onChange={(e) => {
