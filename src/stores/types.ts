@@ -155,7 +155,6 @@ export interface AppState {
       enabled?: boolean;
       expanded?: boolean;
       customName?: string;
-      beforeTaskId?: string;
       /** 覆盖 switch 选项的初始值（key 为选项 key，value 为 boolean） */
       switchOverrides?: Record<string, boolean>;
     },

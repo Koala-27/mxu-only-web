@@ -471,7 +471,7 @@ fn remove_log_files_recursively(dir: &Path, exclude_file_name: Option<&str>) -> 
 }
 
 /// `clear_log_files` 的可测核心，接收具体目录而不依赖应用数据目录。
-fn clear_log_dirs(debug_dir: &Path, exports_dir: &Path, exclude_file_name: Option<&str>) -> u64 {
+fn clear_log_dirs(debug_dir: &Path, exclude_file_name: Option<&str>) -> u64 {
     let mut deleted = remove_log_files_recursively(debug_dir, exclude_file_name);
 
     for dir_name in DEBUG_ARTIFACT_DIRS {
@@ -482,15 +482,11 @@ fn clear_log_dirs(debug_dir: &Path, exports_dir: &Path, exclude_file_name: Optio
         deleted = deleted.saturating_add(clear_dir_contents(&artifact_dir));
     }
 
-    if exports_dir.is_dir() {
-        deleted = deleted.saturating_add(clear_dir_contents(exports_dir));
-    }
-
     deleted
 }
 
 /// 递归删除 debug 目录中的 .log / .log.gz 文件，清空 on_error/、vision/ 内的调试产物
-/// 以及 debug_exports/ 下的日志导出产物（保留这几个目录本身）。
+/// （保留调试产物目录本身）。
 /// 可选择排除一个当前正在使用的前端日志文件。活动文件 `mxu-tauri.log` 始终保留。
 /// 返回删除的文件与产物总数。
 #[tauri::command]
@@ -500,7 +496,6 @@ pub fn clear_log_files(exclude_file_name: Option<String>) -> Result<u64, String>
 
     Ok(clear_log_dirs(
         &data_dir.join(DEBUG_DIR),
-        &data_dir.join(DEBUG_EXPORTS_DIR),
         exclude_file_name.as_deref(),
     ))
 }
@@ -721,6 +716,8 @@ fn export_logs_blocking(
 pub(crate) fn export_scheduled_step_logs(
     data_dir: &Path,
     instance_name: &str,
+    project_name: Option<String>,
+    project_version: Option<String>,
     entries: &[super::types::LogEntryDto],
 ) -> Result<String, String> {
     let _guard = LOG_FILE_OPERATIONS.lock().map_err(|e| e.to_string())?;
@@ -740,9 +737,9 @@ pub(crate) fn export_scheduled_step_logs(
     let sequence = SCHEDULED_EXPORT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let path = export_logs_archive(
         data_dir,
-        Some(format!("scheduled-{label}-{sequence}")),
-        None,
-        Some(entries),
+        project_name,
+        project_version,
+        Some((&format!("scheduled-{label}-{sequence}"), entries)),
     )?;
     clear_scheduled_debug(&debug_dir).map_err(|error| format!("{} ({path})", error))?;
     Ok(path)
@@ -828,7 +825,25 @@ fn scheduled_export_keeps_record_and_archives_the_instance_and_framework_logs() 
         html: None,
     };
 
-    let output = export_scheduled_step_logs(root.path(), "A", &[entry]).unwrap();
+    let output = export_scheduled_step_logs(
+        root.path(),
+        "Tab A",
+        Some("MaaEnd".into()),
+        Some("v2.0.0".into()),
+        &[entry],
+    )
+    .unwrap();
+    let output = Path::new(&output);
+    let folder = output.parent().unwrap().file_name().unwrap().to_str().unwrap();
+    let (label, timestamp) = folder.split_once("-logs-").unwrap();
+    assert!(label.starts_with("scheduled-Tab_A-"));
+    let (seconds, nanos) = timestamp.rsplit_once('-').unwrap();
+    assert!(parse_export_timestamp(seconds).is_some());
+    assert_eq!(nanos.len(), 9);
+    assert_eq!(
+        output.file_name().unwrap().to_str().unwrap(),
+        format!("MaaEnd-logs-v2.0.0-{seconds}-part01.zip")
+    );
     let mut zip = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
     let mut logs = String::new();
     zip.by_name("instance-logs.json")
@@ -866,7 +881,7 @@ fn scheduled_export_does_not_clean_debug_if_export_fails() {
     let unaffected = debug.join("known.log");
     std::fs::write(&broken, b"not a gzip stream").unwrap();
     std::fs::write(&unaffected, b"diagnostics").unwrap();
-    assert!(export_scheduled_step_logs(root.path(), "A", &[]).is_err());
+    assert!(export_scheduled_step_logs(root.path(), "A", None, None, &[]).is_err());
     assert_eq!(std::fs::read(unaffected).unwrap(), b"diagnostics");
     assert!(broken.is_file());
 }
@@ -883,7 +898,7 @@ fn export_logs_archive(
     data_dir: &Path,
     project_name: Option<String>,
     project_version: Option<String>,
-    instance_logs: Option<&[super::types::LogEntryDto]>,
+    scheduled: Option<(&str, &[super::types::LogEntryDto])>,
 ) -> Result<String, String> {
     use std::fs::File;
     use zip::write::SimpleFileOptions;
@@ -896,17 +911,23 @@ fn export_logs_archive(
     }
 
     let now = chrono::Local::now();
-    let date_str = now.format(if instance_logs.is_some() {
-        "%Y%m%d-%H%M%S-%f"
-    } else {
-        "%Y%m%d-%H%M%S"
-    });
-    let name = project_name.unwrap_or_else(|| "mxu".to_string());
-    let version = project_version.unwrap_or_default();
-    let dir_name = if version.is_empty() {
+    let date_str = now.format("%Y%m%d-%H%M%S");
+    let safe_component = |value: &str| {
+        value.replace(
+            |c: char| c.is_control() || r#"\/:*?"<>|"#.contains(c),
+            "_",
+        )
+    };
+    let name = safe_component(project_name.as_deref().unwrap_or("mxu"));
+    let version = safe_component(project_version.as_deref().unwrap_or_default());
+    let zip_basename = if version.is_empty() {
         format!("{}-logs-{}", name, date_str)
     } else {
         format!("{}-logs-{}-{}", name, version, date_str)
+    };
+    let dir_name = match scheduled {
+        Some((label, _)) => format!("{label}-logs-{}", now.format("%Y%m%d-%H%M%S-%f")),
+        None => zip_basename.clone(),
     };
     // 产物放在 debug_exports/ 下而不是 debug/，避免下次导出把上次的产物扫进去。
     let exports_root = data_dir.join(DEBUG_EXPORTS_DIR);
@@ -942,7 +963,7 @@ fn export_logs_archive(
         .prefix("mxu-log-export-")
         .tempdir()
         .map_err(|error| error.to_string())?;
-    if let Some(logs) = instance_logs {
+    if let Some((_, logs)) = scheduled {
         let name = "instance-logs.json";
         let path = staging_dir.path().join(name);
         let logs = serde_json::to_value(logs).map_err(|error| error.to_string())?;
@@ -998,7 +1019,7 @@ fn export_logs_archive(
     while iter.peek().is_some() {
         let volume_path = out_dir.join(format!(
             "{}-part{:0width$}.zip",
-            dir_name,
+            zip_basename,
             volume_idx,
             width = width
         ));
@@ -1058,7 +1079,7 @@ fn export_logs_archive(
                 wrote_any = true;
                 volume_file_count += 1;
                 total_files_written += 1;
-            } else if instance_logs.is_some() {
+            } else if scheduled.is_some() {
                 return Err(format!(
                     "Cannot archive {} before cleanup",
                     entry.source_path.display()
@@ -1314,7 +1335,6 @@ mod tests {
         assert_eq!(
             clear_log_dirs(
                 &root.0.join(DEBUG_DIR),
-                &root.0.join(DEBUG_EXPORTS_DIR),
                 Some("current.log"),
             ),
             3
@@ -1559,7 +1579,10 @@ mod tests {
         assert!(exports_dir.join("old-logs-20200104-000000").exists());
         assert!(exports_dir.join("unrelated/keep.txt").exists());
 
-        clear_log_dirs(&root.0.join(DEBUG_DIR), &exports_dir, None);
+        clear_log_dirs(&root.0.join(DEBUG_DIR), None);
+        assert!(current_export.exists());
+        assert!(exports_dir.join("old-logs-20200104-000000/old.zip").exists());
+        assert!(exports_dir.join("unrelated/keep.txt").exists());
         assert_eq!(
             std::fs::read(root.0.join("debug/screencap/capture.png")).unwrap(),
             b"keep screenshot"

@@ -75,6 +75,8 @@ AI 使用信息：
 
 ### 3.8 Windows 本地构建后的运行验证
 
+本机 Windows 构建默认使用 12 路 Cargo 并行（`CARGO_BUILD_JOBS=12`）。
+
 在 `D:\.Database\Program_App_Data\Code\App-dev\MXU-dev-test` 验证成功构建的 MXU。将测试程序放入其 `mxu-dev` 子目录，通过该目录下的 `mxu.json` 使用相邻的 `MaaEnd-mxu-test` 资源包。验证时使用这套测试部署，保留正式部署供日常使用。
 
 ## 4. 开发手册

@@ -842,7 +842,6 @@ export function TaskItem({ instanceId, task }: TaskItemProps) {
       <div
         ref={setRefs}
         data-skin-slot="task-item"
-        data-task-id={task.id}
         data-task-status={taskRunStatus}
         data-expanded={task.expanded}
         style={style}
@@ -881,7 +880,6 @@ export function TaskItem({ instanceId, task }: TaskItemProps) {
     <div
       ref={setRefs}
       data-skin-slot="task-item"
-      data-task-id={task.id}
       data-task-status={taskRunStatus}
       data-expanded={task.expanded}
       style={style}

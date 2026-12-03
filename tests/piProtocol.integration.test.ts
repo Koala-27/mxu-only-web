@@ -148,7 +148,7 @@ test('Webhook 合并请求参数并保留请求头与请求体中的字面文本
   });
 });
 
-test('Auto Webhook 可以插入队列并各自生成 start 和 end 参数', () => {
+test('Auto Webhook 通过默认方式追加，排序后仍独立生成 start 和 end 参数', () => {
   const app = store.useAppStore.getState();
   app.setProjectInterface({ ...project(), pretask: [] });
   const id = app.createInstance();
@@ -159,18 +159,21 @@ test('Auto Webhook 可以插入队列并各自生成 start 和 end 参数', () =
   const third = app.addMxuSpecialTask(id, originalTask);
   const url = 'http://127.0.0.1/webhook';
   const token = 'auto-webhook-fixture-token';
-  const start = app.addMxuSpecialTask(id, autoTask, { url, token }, { beforeTaskId: second });
+  const start = app.addMxuSpecialTask(id, autoTask, { url, token });
   const end = app.addMxuSpecialTask(
     id,
     autoTask,
     { url, token, timeout_seconds: '25', max_attempts: '4' },
-    { beforeTaskId: third, switchOverrides: { __MXU_AUTO_WEBHOOK_CONTINUE__: true } },
+    { switchOverrides: { __MXU_AUTO_WEBHOOK_CONTINUE__: true } },
   );
   app.setTaskOptionValue(id, end, '__MXU_AUTO_WEBHOOK_ACTION__', {
     type: 'select',
     caseName: 'end',
   });
   const tasks = () => store.useAppStore.getState().instances[0].selectedTasks;
+  assert.deepEqual(tasks().map((task) => task.id), [first, second, third, start, end]);
+  app.reorderTasks(id, 3, 1);
+  app.reorderTasks(id, 4, 3);
   const params = (taskId: string) => {
     const task = tasks().find((item) => item.id === taskId)!;
     const [node] = JSON.parse(pipeline.generateTaskPipelineOverride(task, null));

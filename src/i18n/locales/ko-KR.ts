@@ -220,7 +220,6 @@ export default {
       description: '각 Auto Webhook은 작업 목록의 해당 위치에서 선택한 동작을 독립적으로 전송합니다.',
       continueOnError: '실패하거나 확인 응답이 없어도 계속',
       failureDescription: '끄면 최대 시도 횟수까지 확인 응답이 없을 때 작업 대기열을 중지합니다.',
-      insert: 'Auto Webhook 삽입',
     },
     webhook: {
       timeoutSecondsLabel: '요청 제한 시간(초, 1~120)',

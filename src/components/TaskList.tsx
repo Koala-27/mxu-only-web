@@ -1,5 +1,5 @@
 import { PiIcon } from './PiContent';
-import { Fragment, useCallback, useRef, useEffect } from 'react';
+import { useCallback, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
@@ -56,11 +56,7 @@ import { isPresetCompatible } from '@/utils/presetCompatibility';
 import { loggers } from '@/utils/logger';
 import { toast } from 'sonner';
 import clsx from 'clsx';
-import {
-  getAllMxuSpecialTasks,
-  getAllMxuSpecialTasksOptions,
-  MXU_AUTO_WEBHOOK_TASK_NAME,
-} from '@/types/specialTasks.ts';
+import { getAllMxuSpecialTasks, getAllMxuSpecialTasksOptions } from '@/types/specialTasks.ts';
 import { taskCollisionDetection } from '@/utils/taskSorting';
 import { BuiltinSkinDecor } from './skins/BuiltinSkinDecor';
 
@@ -287,7 +283,6 @@ export function TaskList() {
   const {
     getActiveInstance,
     reorderTasks,
-    addMxuSpecialTask,
     reorderPreActions,
     selectAllTasks,
     collapseAllTasks,
@@ -327,14 +322,16 @@ export function TaskList() {
   // 滚动容器引用
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  // 添加或插入后，将新任务滚动到可见区域。
+  // 当添加新任务后自动滚动到底部
   useEffect(() => {
     if (lastAddedTaskId && scrollContainerRef.current) {
       // 使用 requestAnimationFrame 确保 DOM 已更新
       requestAnimationFrame(() => {
-        scrollContainerRef.current
-          ?.querySelector(`[data-task-id="${CSS.escape(lastAddedTaskId)}"]`)
-          ?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        // 使用 instant 避免与任务入场动画冲突产生视觉跳动
+        scrollContainerRef.current?.scrollTo({
+          top: scrollContainerRef.current.scrollHeight,
+          behavior: 'instant',
+        });
       });
       // 清除标记，避免重复触发
       clearLastAddedTaskId();
@@ -525,22 +522,6 @@ export function TaskList() {
   }
 
   const tasks = instance.selectedTasks;
-  const insertAutoWebhook = (beforeTaskId?: string) => {
-    addMxuSpecialTask(instance.id, MXU_AUTO_WEBHOOK_TASK_NAME, undefined, { beforeTaskId });
-  };
-  const webhookSlot = (beforeTaskId?: string) =>
-    !isInstanceRunning && (
-      <button
-        type="button"
-        className="flex min-h-6 w-full items-center gap-2 rounded px-1 text-xs text-text-secondary hover:bg-bg-hover hover:text-accent focus-visible:text-accent"
-        onClick={() => insertAutoWebhook(beforeTaskId)}
-      >
-        <span aria-hidden="true" className="flex-1 border-t border-dashed border-border" />
-        <Plus aria-hidden="true" className="size-3" />
-        {t('specialTask.autoWebhook.insert')}
-        <span aria-hidden="true" className="flex-1 border-t border-dashed border-border" />
-      </button>
-    );
   // pretask 伪任务作为卡片置于前置程序之上，其余任务保持在下方
   const pretaskTasks = tasks.filter((t) => isPretaskName(t.taskName) && isTaskVisible(t));
   const normalTasks = tasks.filter((t) => !isPretaskName(t.taskName));
@@ -693,12 +674,8 @@ export function TaskList() {
             >
               <div data-skin-slot="task-stack" className="space-y-2">
                 {normalTasks.map((task) => (
-                  <Fragment key={task.id}>
-                    {webhookSlot(task.id)}
-                    <TaskItem instanceId={instance.id} task={task} />
-                  </Fragment>
+                  <TaskItem key={task.id} instanceId={instance.id} task={task} />
                 ))}
-                {normalTasks.length > 0 && webhookSlot()}
               </div>
             </SortableContext>
           </DndContext>

@@ -277,8 +277,8 @@ fn export_step(state: &MaaState, config: &AppConfigState, step: &Step) -> Result
         .get(&step.instance_id)
         .map(|entries| entries.iter().cloned().collect::<Vec<_>>())
         .unwrap_or_default();
-    let config = config.config.lock().map_err(|e| e.to_string())?;
-    let name = config
+    let saved_config = config.config.lock().map_err(|e| e.to_string())?;
+    let name = saved_config
         .get("instances")
         .and_then(|instances| instances.as_array())
         .and_then(|instances| {
@@ -290,8 +290,21 @@ fn export_step(state: &MaaState, config: &AppConfigState, step: &Step) -> Result
         .and_then(|name| name.as_str())
         .unwrap_or(&step.instance_id)
         .to_owned();
-    drop(config);
-    let path = file_ops::export_scheduled_step_logs(&utils::get_app_data_dir()?, &name, &logs)?;
+    drop(saved_config);
+    let (project_name, project_version) = {
+        let interface = config.project_interface.lock().map_err(|e| e.to_string())?;
+        let field = |key| {
+            interface.as_ref()?.get(key)?.as_str().map(str::to_owned)
+        };
+        (field("name"), field("version"))
+    };
+    let path = file_ops::export_scheduled_step_logs(
+        &utils::get_app_data_dir()?,
+        &name,
+        project_name,
+        project_version,
+        &logs,
+    )?;
     log::info!("Schedule step '{}' exported logs to {}", name, path);
     Ok(())
 }

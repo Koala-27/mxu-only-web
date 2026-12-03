@@ -223,7 +223,6 @@ export default {
       description: '各 Auto Webhook はタスクリストでの位置に従って、選択したアクションを個別に送信します。',
       continueOnError: '失敗または確認応答がない場合も続行',
       failureDescription: 'オフの場合、最大試行回数まで確認応答がなければタスクキューを停止します。',
-      insert: 'Auto Webhook を挿入',
     },
     webhook: {
       timeoutSecondsLabel: 'リクエストのタイムアウト（秒、1〜120）',

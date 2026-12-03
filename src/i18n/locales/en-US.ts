@@ -230,7 +230,6 @@ export default {
       description: 'Each Auto Webhook sends its selected action independently at its position in the task list.',
       continueOnError: 'Continue after failure or missing acknowledgement',
       failureDescription: 'When disabled, the task queue stops if the last attempt has no acknowledgement.',
-      insert: 'Insert Auto Webhook',
     },
     webhook: {
       timeoutSecondsLabel: 'Request timeout (seconds, 1–120)',

@@ -741,7 +741,6 @@ export const useAppStore = create<AppState>()(
         enabled?: boolean;
         expanded?: boolean;
         customName?: string;
-        beforeTaskId?: string;
         switchOverrides?: Record<string, boolean>;
       },
     ) => {
@@ -801,13 +800,9 @@ export const useAppStore = create<AppState>()(
       };
 
       set((state) => ({
-        instances: state.instances.map((instance) => {
-          if (instance.id !== instanceId) return instance;
-          const selectedTasks = [...instance.selectedTasks];
-          const index = selectedTasks.findIndex((task) => task.id === taskOptions?.beforeTaskId);
-          selectedTasks.splice(index < 0 ? selectedTasks.length : index, 0, newTask);
-          return { ...instance, selectedTasks };
-        }),
+        instances: state.instances.map((i) =>
+          i.id === instanceId ? { ...i, selectedTasks: [...i.selectedTasks, newTask] } : i,
+        ),
         lastAddedTaskId: newTask.id,
         animatingTaskIds: [...state.animatingTaskIds, newTask.id],
       }));

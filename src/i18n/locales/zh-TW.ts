@@ -214,7 +214,6 @@ export default {
       description: '每個 Auto Webhook 依任務列表中的位置獨立送出所選動作。',
       continueOnError: '失敗或未獲確認後繼續',
       failureDescription: '關閉後，達到最大嘗試次數仍未獲確認時停止本次任務佇列。',
-      insert: '插入 Auto Webhook',
     },
     webhook: {
       timeoutSecondsLabel: '單次請求逾時（秒，1–120）',
